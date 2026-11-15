@@ -1,0 +1,20 @@
+// Construction de l'installateur Windows (NSIS) et de la version portable.
+// Le service réseau, le client, le protocole commun, le téléphone et les binaires sont copiés dans resources/payload.
+module.exports = {
+  appId: 'com.heavymp.launcher',
+  productName: 'HeavyMP',
+  executableName: 'HeavyMP',
+  artifactName: 'HeavyMP-Setup-${version}.${ext}',
+  directories: { output: 'release' },
+  files: ['electron/**/*', 'dist/**/*', 'build/icon.png', 'package.json'],
+  // electron-builder écarte les dossiers node_modules : celui du service réseau (« ws ») est donc copié par une entrée à part.
+  extraResources: [
+    { from: 'payload', to: 'payload', filter: ['**/*', '!node_modules/**', '!**/.gitkeep'] },
+    { from: 'payload/node_modules/ws', to: 'payload/node_modules/ws', filter: ['**/*'] },
+  ],
+  asar: true,
+  protocols: [{ name: 'HeavyMP', schemes: ['heavymp'] }],
+  win: { target: ['nsis'], icon: 'build/icon.png' },
+  nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false },
+  portable: { artifactName: 'HeavyMP-Portable-${version}.${ext}' },
+};

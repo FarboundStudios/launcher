@@ -1,0 +1,47 @@
+{
+  "name": "heavymp-launcher",
+  "version": "0.7.0",
+  "private": true,
+  "description": "HeavyMP launcher for Euro Truck Simulator 2: open-source Electron application (Steam sign-in, community servers).",
+  "author": "HeavyMP",
+  "license": "MIT",
+  "type": "module",
+  "main": "electron/bootstrap.cjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/sync-payload.mjs && node scripts/dev.mjs",
+    "build": "node scripts/sync-payload.mjs && vite build",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "binaries": "node scripts/import-binaries.mjs",
+    "sync": "node scripts/sync-payload.mjs",
+    "package": "npm run build && node scripts/check-payload.mjs && electron-builder --win --config electron-builder.config.cjs --publish never",
+    "package:portable": "npm run build && node scripts/check-payload.mjs && electron-builder --win portable --config electron-builder.config.cjs --publish never"
+  },
+  "dependencies": {
+    "@appica/ui-react": "1.2.0",
+    "@fontsource/barlow-condensed": "^5.2.0",
+    "@fontsource/exo-2": "^5.2.0",
+    "@fontsource/inter": "^5.2.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "flag-icons": "^7.6.0",
+    "lucide-react": "^1.55.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.3",
+    "@types/node": "^24.0.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "electron": "44.7.0",
+    "electron-builder": "^26.15.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "5.9.3",
+    "vite": "^7.0.0"
+  }
+}

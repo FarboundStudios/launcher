@@ -1,0 +1,16 @@
+{
+  "id": "settings",
+  "name": "Settings",
+  "version": "1.0.0",
+  "icon": "icon.svg",
+  "color": "#728499",
+  "permissions": [
+    "settings"
+  ],
+  "entry": "app.js",
+  "html": "index.html",
+  "css": "style.css",
+  "author": "HeavyMP",
+  "networkOrigins": [],
+  "developmentOnly": true
+}

@@ -1,0 +1,3 @@
+export const phoneKeys=[{code:9,label:'TAB'},...Array.from({length:12},(_,i)=>({code:112+i,label:'F'+(i+1)})).filter(k=>k.code!==119),...Array.from({length:26},(_,i)=>({code:65+i,label:String.fromCharCode(65+i)})),...Array.from({length:10},(_,i)=>({code:48+i,label:String(i)})),...Array.from({length:10},(_,i)=>({code:96+i,label:'Numpad '+i})),...[[32,'Espace'],[20,'Caps Lock'],[45,'Inser'],[46,'Suppr'],[36,'Home'],[35,'Fin'],[33,'Page Up'],[34,'Page Down']].map(([code,label])=>({code,label}))];
+export const phoneKeyLabel=code=>code>=96&&code<=105?'Numpad '+(code-96):phoneKeys.find(k=>k.code===code)?.label??'TAB';
+export const notificationPositions=['Bottom right','Bottom left','Top right','Top left','Bottom centre','Top centre'];

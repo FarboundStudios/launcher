@@ -1,0 +1,6 @@
+let watch=await phone.storage.get('watch')||{elapsed:0,start:0,running:false};if(!Number.isFinite(watch.elapsed)||!Number.isFinite(watch.start))watch={elapsed:0,start:0,running:false};
+const elapsed=()=>Math.max(0,watch.elapsed+(watch.running?Date.now()-watch.start:0));
+function display(){const n=Math.floor(elapsed()/1000);return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');}
+function draw(){phone.ui.render(phone.ui.nav('Clock')+'<div class="hero clock-hero"><div class="big" data-id="time"></div><p>'+phone.ui.escape(new Date().toLocaleDateString('en-GB',{dateStyle:'full'}))+'</p></div><h2>Stopwatch</h2><div class="hero big" data-id="watch"></div>'+phone.ui.button('start',watch.running?'Pause':'Start')+phone.ui.button('reset','Reset'));tick();}
+function tick(){phone.ui.patch('time',new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}));phone.ui.patch('watch',display());}
+phone.ui.on('start','click',async()=>{if(watch.running)watch.elapsed=elapsed();else watch.start=Date.now();watch.running=!watch.running;await phone.storage.set('watch',watch);draw();});phone.ui.on('reset','click',async()=>{watch={elapsed:0,start:0,running:false};await phone.storage.set('watch',watch);draw();});draw();setInterval(tick,1000);

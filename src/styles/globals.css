@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@import "@appica/ui-react/styles.css";
+
+@source "../../node_modules/@appica/ui-react/dist";
+
+/* ─── Launcher palette: night navy · truck orange · chrome silver ─────────── */
+
+:root,
+.light {
+  /* Deep navy of the veils over photos, and its lighter sibling. A theme (lib/theme-defs.ts) overrides both. */
+  --hm-ink: #050b1f;
+  --hm-ink-2: #0a1432;
+
+  --primary: oklch(0.66 0.2 45);
+  --primary-subtle: oklch(0.66 0.2 45 / 10%);
+  --primary-soft: oklch(0.66 0.2 45 / 20%);
+  --primary-muted: oklch(0.75 0.16 55);
+  --primary-strong: oklch(0.58 0.2 42);
+  --primary-foreground: oklch(1 0 0);
+  --focus-ring-primary: oklch(0.66 0.2 45 / 35%);
+
+  --secondary: oklch(0.38 0.09 262);
+  --secondary-foreground: oklch(1 0 0);
+
+  --background: oklch(0.98 0.005 255);
+  --background-muted: oklch(0.955 0.01 255);
+  --background-strong: oklch(0.92 0.015 255);
+}
+
+.dark {
+  --background: oklch(0.16 0.06 262);
+  --background-muted: #0d1117;
+  --background-strong: #161b22;
+  --background-subtle: oklch(0.8 0.03 255 / 6%);
+
+  --border: #262d36;
+  --border-muted: #1b222a;
+  --border-strong: #38414d;
+
+  --foreground: oklch(0.9 0.01 255);
+  --foreground-muted: oklch(0.72 0.025 255);
+  --foreground-subtle: oklch(0.58 0.035 258);
+
+  --primary: oklch(0.72 0.19 50);
+  --primary-subtle: oklch(0.72 0.19 50 / 12%);
+  --primary-soft: oklch(0.72 0.19 50 / 22%);
+  --primary-muted: oklch(0.8 0.15 60);
+  --primary-strong: oklch(0.66 0.2 45);
+  --primary-foreground: oklch(0.16 0.06 262);
+  --focus-ring-primary: oklch(0.72 0.19 50 / 45%);
+
+  --secondary: oklch(0.85 0.012 255);
+  --secondary-subtle: oklch(0.85 0.012 255 / 10%);
+  --secondary-soft: oklch(0.85 0.012 255 / 20%);
+  --secondary-foreground: oklch(0.16 0.06 262);
+}
+
+:root {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Plain, professional headings (Inter), like the project sites of FiveM or Cfx: no display face, no italics. */
+h1,
+h2,
+h3 {
+  font-family: var(--font-display), var(--font-inter), sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: color-mix(in oklab, var(--primary) 8%, var(--background));
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+}
+
+/* Brand surfaces used by marketing pages */
+.hm-hero {
+  background:
+    radial-gradient(60rem 30rem at 80% -10%, oklch(0.72 0.19 50 / 18%), transparent 60%),
+    radial-gradient(50rem 28rem at 0% 0%, oklch(0.45 0.14 262 / 35%), transparent 60%);
+}
+
+.hm-text-gradient {
+  background: linear-gradient(95deg, var(--foreground-intense) 10%, var(--primary) 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hm-road {
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--foreground-subtle) 0 18px,
+    transparent 18px 36px
+  );
+  height: 2px;
+  opacity: 0.4;
+}
+

@@ -1,0 +1,22 @@
+/* Launcher (Electron window): drag regions of the frameless window, and an app feel (no page scroll, no text selection but where allowed). */
+.hm-drag {
+  -webkit-app-region: drag;
+}
+.hm-nodrag {
+  -webkit-app-region: no-drag;
+}
+html:has(.hm-launcher),
+html:has(.hm-launcher) body {
+  overflow: hidden;
+  height: 100%;
+  background: var(--background);
+}
+.hm-launcher ::-webkit-scrollbar {
+  width: 10px;
+}
+.hm-launcher ::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--foreground-subtle) 35%, transparent);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}

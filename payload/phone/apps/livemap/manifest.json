@@ -1,0 +1,16 @@
+{
+  "id": "livemap",
+  "name": "Livemap",
+  "version": "1.0.0",
+  "icon": "icon.svg",
+  "color": "#479ba0",
+  "permissions": [
+    "truck"
+  ],
+  "entry": "app.js",
+  "html": "index.html",
+  "css": "style.css",
+  "author": "HeavyMP",
+  "networkOrigins": [],
+  "developmentOnly": true
+}

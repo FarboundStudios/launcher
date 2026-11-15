@@ -1,0 +1,1 @@
+let text=await phone.storage.get('text')||'';phone.ui.render(phone.ui.nav('Notes')+`<textarea data-id="text" maxlength="4000">${phone.ui.escape(text)}</textarea><p data-id="status">Enregistrement automatique</p>`);let timer;phone.ui.on('text','input',e=>{text=e.value;clearTimeout(timer);phone.storage.set('text',text).catch(e=>phone.ui.popup(e.message));});

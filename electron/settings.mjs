@@ -1,0 +1,47 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isLoopback } from './config.mjs';
+
+// Réglages du joueur (settings.json dans le dossier de l'application) : la liste des serveurs ajoutés à la main.
+// Les valeurs sont validées à la lecture ET à l'écriture : un fichier modifié à la main ne peut pas injecter autre chose.
+
+export const MAX_EXTRA_SERVERS = 20;
+
+/** Adresse d'un serveur de jeu ajouté à la main : https://hote[:port] (HTTP seulement en local). Le launcher lit son /health et son /players. */
+export function normalizeServerAddress(value) {
+  let text = String(value ?? '').trim();
+  if (!text) throw new Error('Enter a server address.');
+  if (!/^[a-z]+:\/\//i.test(text)) text = `https://${text}`;
+  let url;
+  try { url = new URL(text); } catch { throw new Error('Invalid server address.'); }
+  const local = isLoopback(url.hostname);
+  if (url.username || url.password) throw new Error('The server address must not contain credentials.');
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('The server address must use HTTPS (HTTP is limited to localhost).');
+  return url.origin;
+}
+
+export function cleanSettings(value) {
+  const data = value && typeof value === 'object' ? value : {};
+  const seen = new Set();
+  const extraServers = [];
+  for (const item of Array.isArray(data.extraServers) ? data.extraServers : []) {
+    try {
+      const address = normalizeServerAddress(item?.address);
+      if (seen.has(address) || extraServers.length >= MAX_EXTRA_SERVERS) continue;
+      seen.add(address);
+      extraServers.push({ address, name: typeof item?.name === 'string' ? item.name.trim().slice(0, 40) : '' });
+    } catch { /* entrée invalide : ignorée */ }
+  }
+  return { extraServers };
+}
+
+export async function loadSettings(directory) {
+  try { return cleanSettings(JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8'))); }
+  catch { return cleanSettings({}); }
+}
+
+export async function saveSettings(directory, settings) {
+  const clean = cleanSettings(settings);
+  await writeFile(join(directory, 'settings.json'), JSON.stringify(clean, null, 2), { mode: 0o600 });
+  return clean;
+}

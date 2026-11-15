@@ -1,0 +1,83 @@
+import {readFile,writeFile,rename,unlink,lstat} from 'node:fs/promises';
+import {createHash,randomBytes} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+import {join} from 'node:path';
+import {verifyContentCatalog} from './content-manager.mjs';
+import {contentReadProbes} from './content-probes.mjs';
+
+export const CONTENT_EXECUTABLE_SHA256='055ec5343d53bd427de54b06eca74937f0d348dbb0c5d71862edddcf45e2db66';
+export const CONTENT_GAME_ARGUMENTS=Object.freeze(['-pure','-noworkshop','-nointro']);
+export const STANDALONE_LOG_ARGUMENT='-unlimitedlog';
+const failures={112:'Could not verify local recovery for missing vehicles and trailers. Check game.log.txt.',111:'The multiplayer menu could not be loaded or verified.',101:'Version ou empreinte ETS2 non reconnue.',102:'Options de lancement incompatibles avec l’exclusion des mods solo.',103:'Multiplayer file missing, modified or inaccessible.',104:'ETS2 n’a pas pu ouvrir une archive du serveur.',105:'ETS2 n’a pas pu monter une archive the multiplayer plugin.',106:'Another plugin has modified the ETS2 content mount function.',107:'Invalid content request.',108:'The launcher timed out while attaching to ETS2.',109:'Internal error while mounting content.'};
+
+async function hash(path){const h=createHash('sha256');for await(const b of createReadStream(path))h.update(b);return h.digest('hex');}
+async function safeExchange(path){try{if((await lstat(path)).isSymbolicLink())throw Error('Invalid content session file.');}catch(e){if(e.code!=='ENOENT')throw e;}}
+
+export async function prepareContentSession(staged,{directory,executable,launcherPid=process.pid,now=Date.now,hashExecutable=hash,starterCareer=false}={}){
+ if(await hashExecutable(executable)!==CONTENT_EXECUTABLE_SHA256)throw Error('The content manager requires the supported official ETS2 1.62.3.3s executable.');
+ if(starterCareer&&(!staged?.catalog.module||staged.catalog.module==='europe'))throw Error('Starter funds require a standalone map.');
+ const files=staged?await verifyContentCatalog(staged.root,staged.catalog):[];
+ const probes=await contentReadProbes(files,staged?.catalog.module);
+ const nonce=randomBytes(16),b=Buffer.alloc(128+files.length*40+probes.reduce((sum,p)=>sum+44+Buffer.byteLength(p.path),0));
+ b.write('HMCT');b.writeUInt32LE(2,4);b.writeUInt32LE(launcherPid,12);
+ nonce.copy(b,32);Buffer.from(staged?.catalog.revision??'0'.repeat(64),'hex').copy(b,48);
+ Buffer.from(CONTENT_EXECUTABLE_SHA256,'hex').copy(b,80);b.writeUInt32LE(files.length,112);b.writeUInt32LE(starterCareer?7:3,116);b.writeUInt32LE(b.length,120);
+ files.forEach((file,i)=>{Buffer.from(file.sha256,'hex').copy(b,128+i*40);b.writeBigUInt64LE(BigInt(file.size),160+i*40);});
+ b.writeUInt32LE(probes.length,124);let offset=128+files.length*40;
+ for(const probe of probes){const path=Buffer.from(probe.path);b.writeUInt32LE(path.length,offset);b.writeBigUInt64LE(BigInt(probe.size),offset+4);Buffer.from(probe.sha256,'hex').copy(b,offset+12);path.copy(b,offset+44);offset+=44+path.length;}
+ const request=join(directory,'content-request.bin'),response=join(directory,'content-response.bin'),earlyResponse=join(directory,'menu-early-response.bin'),temporary=join(directory,'content-'+nonce.toString('hex')+'.tmp');
+ await safeExchange(request);await safeExchange(response);await safeExchange(earlyResponse);
+ let claimed=false,renewedAt=0;
+ const publish=async()=>{b.writeBigUInt64LE(BigInt(now()+45000),24);await writeFile(temporary,b,{flag:'wx',mode:0o600});await rename(temporary,request);renewedAt=now();};
+ const cleanup=async()=>{
+  await unlink(temporary).catch(e=>{if(e.code!=='ENOENT')throw e;});
+  for(const file of [request,response,earlyResponse])try{const data=await readFile(file);if(data.length>=48&&data.subarray(32,48).equals(nonce))await unlink(file);}catch(e){if(e.code!=='ENOENT')throw e;}
+ };
+ try{await publish();}catch(e){await cleanup();throw e;}
+ return {
+  arguments:[...CONTENT_GAME_ARGUMENTS,...(staged?.catalog.module&&staged.catalog.module!=='europe'?[STANDALONE_LOG_ARGUMENT]:[])],
+  logSession:nonce.toString('hex'),
+  // Steam can take minutes to create the process. Keep the short native lease
+  // fresh while waiting, without granting a long-lived/replayable request.
+  async renew(){if(now()-renewedAt>=10000)await publish();},
+  async claim(game){
+   if(!Number.isInteger(game.pid)||game.pid<=0||!Number.isSafeInteger(game.created)||game.created<=0)throw Error('Invalid ETS2 process for content loading.');
+   if(claimed)throw Error('Content session already attached.');claimed=true;
+   b.writeUInt32LE(game.pid,8);b.writeBigUInt64LE(BigInt(game.created),16);await publish();
+  },
+  async waitEarlyMenu({isAlive,wait=ms=>new Promise(r=>setTimeout(r,ms)),timeout=300000,progress=()=>{}}={}){
+   if(!claimed)throw Error('Session de contenu sans processus ETS2.');
+   const started=now();let renewed=started,checked=started-2000,notified=false;
+   progress('Protection du menu multijoueur avant le SDK…');
+   while(now()-started<timeout){
+    if(isAlive&&now()-checked>=2000){checked=now();if(!await isAlive())throw Error('ETS2 closed while preparing the menu.');}
+    if(now()-renewed>=10000){await publish();renewed=now();}
+    if(!notified&&now()-started>=30000){notified=true;progress('ETS2 is still loading files and plugins. The launcher is keeping the launch session open…');}
+    let reply;try{reply=await readFile(earlyResponse);}catch(e){if(e.code!=='ENOENT')throw e;}
+    if(reply?.length===48&&reply.subarray(32,48).equals(nonce)&&reply.readUInt32LE(8)===b.readUInt32LE(8)&&reply.readBigUInt64LE(16)===b.readBigUInt64LE(16)){
+     if(reply.toString('ascii',0,4)!=='HMEB'||reply.readUInt32LE(4)!==0)throw Error('Could not initialise native mod blocking. Check game.log.txt.');
+     return {protected:true,pid:b.readUInt32LE(8)};
+    }
+    await wait(100);
+   }
+   throw Error('Mod blocking before SDK startup could not be confirmed. Restart with the latest launcher.');
+  },
+  async wait({isAlive,wait=ms=>new Promise(r=>setTimeout(r,ms)),timeout=300000,progress=()=>{}}={}){
+   if(!claimed)throw Error('Session de contenu sans processus ETS2.');
+   const started=now();let renewed=started,checked=started-2000;progress('Loading server content · single-player mods disabled…');
+   while(now()-started<timeout){
+    if(isAlive&&now()-checked>=2000){checked=now();if(!await isAlive())throw Error('ETS2 closed while loading server content.');}
+    if(now()-renewed>=10000){await publish();renewed=now();}
+    let reply;try{reply=await readFile(response);}catch(e){if(e.code!=='ENOENT')throw e;}
+    if(reply?.length===b.length&&reply.subarray(32,48).equals(nonce)&&reply.readUInt32LE(8)===b.readUInt32LE(8)&&reply.readBigUInt64LE(16)===b.readBigUInt64LE(16)){
+     const code=reply.readUInt32LE(124);
+     if(reply.toString('ascii',0,4)!=='HMCO'||code)throw Error('Server content loading: '+(code===110?'A content file could not be read or verified. See game.log.txt for details.':failures[code]??'Native error '+code));
+     if(!reply.subarray(48,124).equals(b.subarray(48,124))||!reply.subarray(128).equals(b.subarray(128)))throw Error('Content confirmation does not match the requested session.');
+     return {mounted:true,revision:staged?.catalog.revision??null,packages:files.length,personalModsBlocked:true,workshopBlocked:true};
+    }
+    await wait(100);
+   }
+   throw Error('The ETS2 plugin did not confirm direct loading of server content. Check game.log.txt.');
+  },cleanup
+ };
+}

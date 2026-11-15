@@ -1,0 +1,15 @@
+{
+  "id": "contacts",
+  "name": "Contacts",
+  "version": "1.0.0",
+  "icon": "icon.svg",
+  "color": "#5e8aab",
+  "permissions": [
+    "truck"
+  ],
+  "entry": "app.js",
+  "html": "index.html",
+  "css": "style.css",
+  "networkOrigins": [],
+  "developmentOnly": true
+}

@@ -1,0 +1,16 @@
+{
+  "id": "clock",
+  "name": "Clock",
+  "version": "1.0.0",
+  "icon": "icon.svg",
+  "color": "#52678d",
+  "permissions": [
+    "storage"
+  ],
+  "entry": "app.js",
+  "html": "index.html",
+  "css": "style.css",
+  "author": "HeavyMP",
+  "networkOrigins": [],
+  "developmentOnly": true
+}

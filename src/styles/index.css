@@ -1,0 +1,11 @@
+@import "./globals.css";
+@import "./studio.css";
+@import "./launcher.css";
+
+/* Les polices sont embarquées (paquets @fontsource) : aucune requête vers Google. */
+:root {
+  --font-inter: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Exo 2", ui-sans-serif, system-ui, sans-serif;
+  --font-condensed: "Barlow Condensed", ui-sans-serif, system-ui, sans-serif;
+  --font-mono-ui: "JetBrains Mono", ui-monospace, monospace;
+}

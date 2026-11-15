@@ -1,0 +1,12 @@
+{
+  "id": "heavynav",
+  "name": "HeavyNav",
+  "version": "1.0.0",
+  "icon": "icon.svg",
+  "color": "#50b887",
+  "permissions": ["heavynav"],
+  "entry": "app.js",
+  "author": "HeavyMP",
+  "description": "HeavyNav — the web map on your phone.",
+  "networkOrigins": []
+}

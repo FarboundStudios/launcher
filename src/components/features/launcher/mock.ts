@@ -1,0 +1,73 @@
+// Development only (?mock in the address): fixtures that stand in for the launcher API and the Electron bridge, so the interface can be
+// worked on and checked without the CodeIgniter API. Never reached in production (see getJSON in lib.ts).
+import type { Bridge, LauncherState, Me, News, Srv } from "./lib";
+
+const server = (over: Partial<Srv> & Pick<Srv, "id" | "name">): Srv => ({
+  summary: null, category: "COMMUNITY", game: "ETS2", map: "ProMods", gameVersion: "1.61.1.9", minimumVersion: null, outdated: false,
+  traffic: true, collisions: true, avatar: null, banner: null, promoted: false, patreon: false, online: true, restricted: false,
+  playerCount: 12, maxPlayers: 64, popularity: 10, regularity: 80, ...over,
+});
+
+const servers: Srv[] = [
+  server({ id: "eu1", name: "Server One", country: "FR", category: "OFFICIAL", summary: "The main server", playerCount: 47, maxPlayers: 128 }),
+  server({ id: "eu2", name: "Server Two", category: "OFFICIAL", summary: "Relaxed convoys, all day", playerCount: 21, maxPlayers: 128, traffic: false }),
+  server({ id: "pm", name: "Promods Lovers", country: "DE", nameColors: "ff3b30,ff5a2c,ff7a1f,ff9a14,ffba0a,ffd60a,b8e00c,34c759,00c7be,0a84ff,5e5ce6,bf5af2,ff2d92,ff2d92", category: "PARTNER", promoted: true, patreon: true, summary: "Long hauls across ProMods", playerCount: 9, maxPlayers: 32 }),
+  server({ id: "old", name: "Old Roads", outdated: true, gameVersion: "1.52.0.1", minimumVersion: "1.60.0.0", playerCount: 2, maxPlayers: 16 }),
+  server({ id: "night", name: "Night Drivers", online: false, playerCount: null, maxPlayers: 24, map: "Base map" }),
+];
+
+const me: Me = {
+  user: { name: "Trix", gameName: "Trix", provider: "steam", avatar: null, signedIn: true },
+  config: { phase: "public_beta", betaUrl: "/beta", siteUrl: "https://example.org", discordUrl: "https://example.org/chat", defaultServerId: "eu1", defaultServerName: "Server One" },
+};
+
+const news: News[] = [
+  { id: "1", title: "Release 0.24: new map pack and a faster launcher", tag: "Changelog", image: null, author: "Team", excerpt: "Convoys, jobs and the server browser got a lot of care in this release.", url: "https://example.org/news/1", date: "2026-11-08" },
+  { id: "2", title: "Join the public beta this weekend", tag: "Announcement", image: null, author: "Team", excerpt: "Invite your friends: the doors are open from Friday evening.", url: "https://example.org/news/2", date: "2026-11-05" },
+  { id: "3", title: "Server owners: new perks", tag: "Announcement", image: null, author: "Team", excerpt: "More slots, a promoted spot in the browser and a banner of your own.", url: "https://example.org/news/3", date: "2026-10-30" },
+];
+
+export function mockApi(path: string): unknown {
+  if (path.startsWith("/data/me")) return me;
+  if (path.startsWith("/data/news")) return { news };
+  if (path.startsWith("/data/server-browser")) return { servers };
+  if (path.includes("/players")) return { count: 47, maxPlayers: 128, players: ["Alex", "Bruno", "Chloé", "Dan", "Eli"].map((name) => ({ name })) };
+  if (path.startsWith("/data/servers")) return { servers: servers.map(({ id, name, online, playerCount, maxPlayers, outdated }) => ({ id, name, online, playerCount, maxPlayers, outdated })) };
+  throw new Error("mock: " + path);
+}
+
+/** A bridge that behaves like the Electron application: connects after a short delay, detects ETS2, launches. */
+export function mockBridge(): Bridge {
+  let state: LauncherState = {
+    game: { version: "1.61.1.9 (05126873bfae)", root: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Euro Truck Simulator 2", compatible: true, requiredVersion: "1.61.1.9" },
+    network: { connected: false }, config: { ready: false }, account: { steamLinked: true, betaAccess: true, rank: { name: "Staff", color: "#23b486" } },
+    update: { status: "uptodate" }, launcher: { version: "0.7.0-dev" },
+  };
+  const listeners = new Set<(s: LauncherState) => void>();
+  const push = (patch: Partial<LauncherState>) => { state = { ...state, ...patch }; listeners.forEach((l) => l(state)); return state; };
+  return {
+    state: async () => state,
+    detect: async () => ({ ok: true, state }),
+    chooseGame: async () => ({ ok: true, state }),
+    selectServer: async (id) => {
+      push({ config: { ready: false, connecting: true, serverId: id } });
+      await new Promise((r) => setTimeout(r, 900));
+      push({ config: { ready: true, connecting: false, serverId: id }, network: { connected: true, pingMs: 34 } });
+      return { ok: true, state };
+    },
+    launch: async () => { push({ running: true }); return { ok: true, state }; },
+    update: async () => ({ ok: true, state }),
+    windowControl: async () => undefined,
+    signIn: async () => ({ ok: true }),
+    me: async () => ({ signedIn: true, name: "Trix", avatar: null, servers: servers.slice(0, 2).map(({ id, name }) => ({ id, name })) }),
+    players: async () => mockApi("/data/servers/eu1/players") as never,
+    signOut: async () => ({ ok: true }),
+    cancelLogin: async () => ({ ok: true }),
+    openExternal: async () => ({ ok: true }),
+    getSettings: async () => ({ extraServers: [] }),
+    saveSettings: async (value) => ({ extraServers: [], ...value }),
+    directServers: async () => [],
+    onNavigate: () => () => undefined,
+    onState: (callback) => { listeners.add(callback); return () => listeners.delete(callback); },
+  };
+}

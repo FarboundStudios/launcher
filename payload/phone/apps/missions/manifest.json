@@ -1,0 +1,20 @@
+{
+  "id": "missions",
+  "name": "Missions",
+  "version": "2.0.0",
+  "icon": "icon.png",
+  "color": "#138a70",
+  "permissions": [
+    "missions",
+    "notifications",
+    "storage"
+  ],
+  "entry": "app.js",
+  "html": "index.html",
+  "css": "style.css",
+  "author": "HeavyMP",
+  "networkOrigins": [],
+  "developmentOnly": false,
+  "description": "Shared freight missions, invitations and real ETS2 job preparation.",
+  "appearance": "light"
+}

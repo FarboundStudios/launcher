@@ -1,0 +1,17 @@
+{
+  "id": "messages",
+  "name": "Messages",
+  "version": "1.0.0",
+  "icon": "icon.svg",
+  "color": "#45b889",
+  "permissions": [
+    "messages",
+    "notifications"
+  ],
+  "entry": "app.js",
+  "html": "index.html",
+  "css": "style.css",
+  "author": "HeavyMP",
+  "networkOrigins": [],
+  "developmentOnly": true
+}
