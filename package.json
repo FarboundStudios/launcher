@@ -1,10 +1,10 @@
 {
   "name": "heavymp-launcher",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "private": true,
   "description": "HeavyMP launcher for Euro Truck Simulator 2: open-source Electron application (Steam sign-in, community servers).",
-  "author": "HeavyMP",
-  "license": "MIT",
+  "author": "HeavyMP.com (Farbound Studios) <https://farboundstudios.com>",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "main": "electron/bootstrap.cjs",
   "engines": {

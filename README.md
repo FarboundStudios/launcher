@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/heavymp-banner.svg" alt="HeavyMP" width="360"></p>
+
 # HeavyMP Launcher
 
 The **HeavyMP launcher** for Euro Truck Simulator 2, as a standalone **Electron** application. It is open source, and it is **our** project:
@@ -133,4 +135,9 @@ uses Microsoft WebView2; the native plugin uses the SCS Telemetry SDK and MinHoo
 
 ## License
 
-[MIT](LICENSE) © 2026 Mateo Mrozek.
+[HeavyMP Open License](LICENSE) © 2026 [HeavyMP.com](https://heavymp.com), a project of [Farbound Studios](https://farboundstudios.com): MIT, plus one condition. You may use, modify and redistribute the launcher
+freely, but your project must say that it is **built with HeavyMP** (README, the About / credits screen, and release announcements):
+
+> Built with HeavyMP - https://heavymp.com
+
+See the license for the exact rules. Third-party components keep their own licenses (above).
