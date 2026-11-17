@@ -1,12 +1,2 @@
 node_modules/
-dist/
 release/
-*.log
-.env
-.env.*
-
-# Binaires (plugin ETS2 compilé, Node embarqué) : non versionnés, voir README > Binaires
-payload/native/build/
-payload/runtime/
-
-!payload/node_modules/
