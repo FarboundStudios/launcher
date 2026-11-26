@@ -10,7 +10,7 @@ and `electron/config.mjs`).
 
 1. **Sign in with Steam.** The launcher opens Steam in your browser; Steam returns to a local address that the launcher listens on for a few
    minutes, and the launcher has Steam confirm the answer. Your SteamID, name and avatar come from Steam.
-2. **Choose the server you want to play on.** You add the address of each server (Settings → Servers). The launcher reads its public
+2. **Choose the server you want to play on.** The list starts with **Demo HeavyMP** (`https://demo.heavymp.com`), which you can remove. You add the address of each server (Settings → Servers). The launcher reads its public
    discovery description (name, state, game version, players, map) from the [server](../scs-server) ("serveur type").
 3. **Play.** It detects ETS2, installs the plugin, prepares the server content, starts the game through Steam and connects the network
    service **as a guest** with your Steam name and a persistent local identity (that is how the server's `connection.auth: "guest"` works).
