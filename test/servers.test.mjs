@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { directId, probeServer } from '../electron/servers.mjs';
-import { cleanSettings, normalizeServerAddress } from '../electron/settings.mjs';
+import { cleanSettings, normalizeServerAddress, withDefaultServers } from '../electron/settings.mjs';
 import { canUseDeveloperMode, playBlock, updateBlock } from '../electron/account-sync.mjs';
 import { communityOrigin, discoverCommunityServer } from '../payload/launcher/server-discovery.mjs';
 
@@ -73,4 +73,11 @@ test('playBlock, updateBlock et mode développeur', () => {
   assert.equal(updateBlock({ minVersion: '1' }, describe), 'update_required');
   assert.equal(canUseDeveloperMode({ permissions: ['game.developer'] }), true);
   assert.equal(canUseDeveloperMode({ permissions: [] }), false);
+});
+
+test('le serveur de démonstration est proposé une fois, et reste retiré après enregistrement', () => {
+  const demo = { address: 'https://demo.heavymp.com', name: 'Demo HeavyMP' };
+  assert.deepEqual(withDefaultServers({}).extraServers, [demo]);
+  assert.deepEqual(withDefaultServers({ extraServers: [{ address: 'a.exemple.fr' }] }).extraServers, [demo, { address: 'https://a.exemple.fr', name: '' }]);
+  assert.deepEqual(withDefaultServers({ extraServers: [], defaultsAdded: true }).extraServers, []);
 });

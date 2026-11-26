@@ -18,7 +18,8 @@ test('aucune dépendance à un domaine ni à une API HeavyMP (le launcher parle 
   for (const source of SOURCES) {
     for await (const file of walk(join(root, source))) {
       if (!TEXT.test(file)) continue;
-      const text = await readFile(file, 'utf8');
+      // Autorisés : le serveur de démonstration proposé d'office (retirable) et le lien d'attribution de la licence.
+      const text = (await readFile(file, 'utf8')).replace(/https:\/\/demo\.heavymp\.com|https:\/\/heavymp\.com(?![\w./-])/g, '');
       if (/heavymp\.com|api\.heavymp|launcher\.heavymp/.test(text)) offenders.push(relative(root, file));
     }
   }

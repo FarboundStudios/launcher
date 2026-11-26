@@ -7,6 +7,17 @@ import { isLoopback } from './config.mjs';
 
 export const MAX_EXTRA_SERVERS = 20;
 
+/** Serveurs proposés d'office : ajoutés une fois à la liste du joueur, qui peut les retirer (ils ne reviennent pas ensuite). */
+export const DEFAULT_SERVERS = [{ address: 'https://demo.heavymp.com', name: 'Demo HeavyMP' }];
+
+/** Réglages lus sur le disque → liste du joueur, avec les serveurs d'office tant qu'il n'a pas encore enregistré sa liste. */
+export function withDefaultServers(value) {
+  if (value?.defaultsAdded === true) return cleanSettings(value);
+  const own = cleanSettings(value).extraServers;
+  const missing = DEFAULT_SERVERS.filter(server => !own.some(item => item.address === server.address));
+  return cleanSettings({ extraServers: [...missing, ...own] });
+}
+
 /** Adresse d'un serveur de jeu ajouté à la main : https://hote[:port] (HTTP seulement en local). Le launcher lit son /health et son /players. */
 export function normalizeServerAddress(value) {
   let text = String(value ?? '').trim();
@@ -36,12 +47,12 @@ export function cleanSettings(value) {
 }
 
 export async function loadSettings(directory) {
-  try { return cleanSettings(JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8'))); }
-  catch { return cleanSettings({}); }
+  try { return withDefaultServers(JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8'))); }
+  catch { return withDefaultServers({}); }
 }
 
 export async function saveSettings(directory, settings) {
   const clean = cleanSettings(settings);
-  await writeFile(join(directory, 'settings.json'), JSON.stringify(clean, null, 2), { mode: 0o600 });
+  await writeFile(join(directory, 'settings.json'), JSON.stringify({ ...clean, defaultsAdded: true }, null, 2), { mode: 0o600 });
   return clean;
 }

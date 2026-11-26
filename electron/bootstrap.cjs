@@ -2,7 +2,7 @@
 const { app, dialog } = require('electron');
 // Dossier de données propre à l'édition open-source : ne mélange ni la session, ni les réglages, ni le verrou « une seule instance »
 // avec un autre launcher installé sur le même PC.
-app.setPath('userData', require('node:path').join(app.getPath('appData'), 'HeavyMP Launcher'));
+app.setPath('userData', require('node:path').join(app.getPath('appData'), 'heavymp-launcher'));
 app.commandLine.appendSwitch('lang', 'en-US');
 const fs = require('node:fs');
 const path = require('node:path');

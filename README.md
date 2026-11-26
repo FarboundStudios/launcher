@@ -11,7 +11,7 @@ and `electron/config.mjs`).
 1. **Sign in with Steam.** The launcher opens Steam in your browser; Steam returns to a local address that the launcher listens on for a few
    minutes, and the launcher has Steam confirm the answer. Your SteamID, name and avatar come from Steam.
 2. **Choose the server you want to play on.** You add the address of each server (Settings → Servers). The launcher reads its public
-   discovery description (name, state, game version, players, map) from the [server](../server) ("serveur type").
+   discovery description (name, state, game version, players, map) from the [server](../scs-server) ("serveur type").
 3. **Play.** It detects ETS2, installs the plugin, prepares the server content, starts the game through Steam and connects the network
    service **as a guest** with your Steam name and a persistent local identity (that is how the server's `connection.auth: "guest"` works).
 
@@ -32,18 +32,18 @@ The interface never makes a network request itself (Content-Security-Policy `con
 ```
 open-source/
   launcher/   this project
-  server/     the community server ("serveur type"): game relay, HVMP Server Manager, discovery API
+  scs-server/ the community server ("serveur type"): game relay, HVMP Server Manager, discovery API
 ```
 
 The network client, the shared protocol and the discovery adapter are **not copied by hand**: `npm run sync` (run automatically by
-`npm run dev` and `npm run build`) copies them from `../server` into `payload/`. The server is the single source of truth, so launcher and
+`npm run dev` and `npm run build`) copies them from `../scs-server` into `payload/`. The server is the single source of truth, so launcher and
 server always speak the same protocol.
 
 ## Requirements
 
 - Windows 10/11, **Node.js 22+**, Euro Truck Simulator 2 on Steam
 - To run the game part, the compiled **binaries** (not in the repository, see below)
-- A server from `../server` (or any server with the same discovery API) reachable over HTTPS
+- A server from `../scs-server` (or any server with the same discovery API) reachable over HTTPS
 
 ## Getting started
 
@@ -102,7 +102,7 @@ electron/         main process: window, IPC, ETS2 detection, plugin install, gam
   config.mjs        heavymp:// links, trust rules, message scrubbing
 src/              interface (React 19, Tailwind 4, Vite): sign-in, servers, settings
 payload/          shipped next to the app (resources/payload)
-  client/ · server/shared/ · launcher/server-discovery.mjs   synced from ../server
+  client/ · server/shared/ · launcher/server-discovery.mjs   synced from ../scs-server
   phone/ · launcher/network-worker.mjs · native/ · licenses/  launcher side
 scripts/          sync-payload, dev server, binaries import, payload check
 test/             unit tests (npm test)

@@ -386,7 +386,7 @@ else {
     await trace.step('network.connect',()=>connect());
     phase = 'Starting ETS2 through Steam…'; publish();
     trace.mark('steam.start');
-    const result=await launchSession(game,join(payloadRoot,'native','build','heavymp-ui.dll'),join(app.getPath('appData'),'HeavyMP Launcher'),{
+    const result=await launchSession(game,join(payloadRoot,'native','build','heavymp-ui.dll'),join(app.getPath('appData'),'heavymp-launcher'),{
       launchSteam:()=>trace.step('steam.dispatch',()=>launchMapSteam(preparedMap,inventory,{arguments:contentSession.arguments})),
       onWaitingForGame:()=>contentSession.renew(),
       requireWindow:false,

@@ -11,6 +11,7 @@ module.exports = {
   extraResources: [
     { from: 'payload', to: 'payload', filter: ['**/*', '!node_modules/**', '!**/.gitkeep'] },
     { from: 'payload/node_modules/ws', to: 'payload/node_modules/ws', filter: ['**/*'] },
+    { from: 'payload/native/build', to: 'heavymp/native/build', filter: ['heavymp-ui.dll', 'WebView2Loader.dll'] },
   ],
   asar: true,
   protocols: [{ name: 'HeavyMP', schemes: ['heavymp'] }],

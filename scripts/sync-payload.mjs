@@ -1,15 +1,17 @@
-// Le protocole et le client réseau ne sont PAS dupliqués à la main : ils viennent du serveur type (../server), source unique de vérité.
+// Le protocole et le client réseau ne sont PAS dupliqués à la main : ils viennent du serveur type (../scs-server), source unique de vérité.
 // Ce script les copie dans payload/ (embarqué dans l'application) :
-//   ../server/client/*                      → payload/client/               client réseau (sans config.json ni identité locale)
-//   ../server/server/shared/*               → payload/server/shared/        protocole commun client + serveur
-//   ../server/launcher/server-discovery.mjs → payload/launcher/             adaptateur de l'API de découverte
+//   ../scs-server/client/*                      → payload/client/               client réseau (sans config.json ni identité locale)
+//   ../scs-server/server/shared/*               → payload/server/shared/        protocole commun client + serveur
+//   ../scs-server/launcher/server-discovery.mjs → payload/launcher/             adaptateur de l'API de découverte
 // Lancé automatiquement avant « npm run dev » et « npm run build » ; à relancer après une mise à jour du serveur.
 import { cp, mkdir, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const server = join(root, '..', 'server');
+// Le serveur est dans ../scs-server (nom du dépôt) ; ../server reste accepté.
+const server = ['scs-server', 'server'].map(name => join(root, '..', name)).find(dir => existsSync(join(dir, 'client', 'client.mjs'))) ?? join(root, '..', 'scs-server');
 const SKIP = new Set(['config.json', 'player-identity.json', 'node_modules']);
 
 try { await stat(join(server, 'client', 'client.mjs')); }
