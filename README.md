@@ -62,8 +62,8 @@ These files are build outputs or third-party runtimes, so they are **not version
 | File | What |
 |---|---|
 | `payload/native/build/heavymp-telemetry.dll` | ETS2 plugin: telemetry, trucks, trailers |
-| `payload/native/build/heavymp-ui.dll` | in-game menus and phone |
-| `payload/native/build/WebView2Loader.dll` | WebView2 loader for the phone |
+| `payload/native/build/heavymp-ui.dll` | in-game menus, chat and player list |
+| `payload/native/build/WebView2Loader.dll` | WebView2 loader used by the in-game interface |
 | `payload/runtime/node.exe` | Node.js used by the network service ([nodejs.org](https://nodejs.org)) |
 
 The plugin and the network protocol keep their file names: they are compiled into the DLLs and the server's wire format.
@@ -103,7 +103,7 @@ electron/         main process: window, IPC, ETS2 detection, plugin install, gam
 src/              interface (React 19, Tailwind 4, Vite): sign-in, servers, settings
 payload/          shipped next to the app (resources/payload)
   client/ · server/shared/ · launcher/server-discovery.mjs   synced from ../scs-server
-  phone/ · launcher/network-worker.mjs · native/ · licenses/  launcher side
+  phone-public/ · launcher/network-worker.mjs · native/ · licenses/  launcher side
 scripts/          sync-payload, dev server, binaries import, payload check
 test/             unit tests (npm test)
 ```
@@ -130,7 +130,7 @@ should be installed.
 
 ## Third-party
 
-Electron, React, Vite, Tailwind CSS, lucide-react, flag-icons, `@appica/ui-react` (MIT), `ws` (MIT), Fontsource fonts (OFL). The in-game phone
+Electron, React, Vite, Tailwind CSS, lucide-react, flag-icons, `@appica/ui-react` (MIT), `ws` (MIT), Fontsource fonts (OFL). The in-game interface
 uses Microsoft WebView2; the native plugin uses the SCS Telemetry SDK and MinHook (see `payload/licenses/`).
 
 ## License

@@ -1,8 +1,8 @@
 // Récupère les binaires que le dépôt ne contient pas (plugin ETS2 compilé, moteur Node du service réseau, WebView2Loader) depuis un
 // HeavyMP déjà installé ou construit. Usage : npm run binaries -- "C:\Chemin\vers\resources\heavymp"
 //   native/build/heavymp-telemetry.dll   plugin (télémétrie, camions, remorques)
-//   native/build/heavymp-ui.dll          menus et téléphone en jeu
-//   native/build/WebView2Loader.dll      chargeur WebView2 du téléphone
+//   native/build/heavymp-ui.dll          menus et interface en jeu
+//   native/build/WebView2Loader.dll      chargeur WebView2 de l'interface en jeu
 //   runtime/node.exe                     Node.js embarqué (service réseau)
 import { copyFile, mkdir, access } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';

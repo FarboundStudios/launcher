@@ -1,9 +1,0 @@
-function calculate(input){
- if(typeof input!=='string'||input.length>128||!input.trim())throw Error('Invalid expression');let at=0,depth=0;const space=()=>{while(input[at]===' ')at++;};
- function factor(){space();if(++depth>24)throw Error('Expression trop complexe');let value;if(input[at]==='+'||input[at]==='-'){const sign=input[at++];value=factor()*(sign==='-'?-1:1);}else if(input[at]==='('){at++;value=expression();space();if(input[at++]!==')')throw Error('Missing parenthesis');}else{const m=input.slice(at).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);if(!m)throw Error('Invalid number');at+=m[0].length;value=Number(m[0].replace(',','.'));}depth--;return value;}
- function term(){let v=factor();space();while(input[at]==='*'||input[at]==='/'){const op=input[at++],n=factor();if(op==='/'&&n===0)throw Error('Cannot divide by zero');v=op==='*'?v*n:v/n;space();}return v;}
- function expression(){let v=term();space();while(input[at]==='+'||input[at]==='-'){const op=input[at++],n=term();v+=op==='+'?n:-n;space();}return v;}
- const result=expression();space();if(at!==input.length||!Number.isFinite(result))throw Error('Invalid expression');return Number(result.toPrecision(12)).toString();
-}
-
-let expression='';const keys=['7','8','9','+','4','5','6','-','1','2','3','*','0',',','(',')','/','⌫','AC','='];function draw(){phone.ui.render(phone.ui.nav('Calculator')+'<div class="hero big">'+phone.ui.escape(expression||'0')+'</div><div class="row">'+keys.map((key,i)=>phone.ui.button('key-'+i,key)).join('')+'</div>');}keys.forEach((key,i)=>phone.ui.on('key-'+i,'click',()=>{if(key==='AC')expression='';else if(key==='⌫')expression=expression.slice(0,-1);else if(key==='='){try{expression=calculate(expression);}catch(e){phone.ui.popup(e.message);}}else if(expression.length<128)expression+=key;draw();}));draw();

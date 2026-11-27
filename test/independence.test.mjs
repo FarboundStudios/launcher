@@ -4,7 +4,8 @@ import { join, relative } from 'node:path';
 import test from 'node:test';
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const SOURCES = ['electron', 'src', 'payload/client', 'payload/server', 'payload/phone', 'payload/launcher', 'scripts', 'package.json', 'electron-builder.config.cjs', 'README.md'];
+// payload/phone-public est exclu : c'est la page de l'écran du téléphone, qui affiche volontairement heavymp.com.
+const SOURCES = ['electron', 'src', 'payload/client', 'payload/server', 'payload/launcher', 'scripts', 'package.json', 'electron-builder.config.cjs', 'README.md'];
 const TEXT = /\.(mjs|cjs|js|ts|tsx|json|css|html|md)$/;
 
 async function* walk(path) {

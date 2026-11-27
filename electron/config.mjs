@@ -1,6 +1,8 @@
 // Configuration du launcher open-source : liens heavymp://, règles de confiance de l'interface et nettoyage des messages.
 // Aucune API ni service : l'interface est embarquée et ne parle qu'au processus principal.
 
+import { fileURLToPath } from 'node:url';
+
 export const PROTOCOL = 'heavymp';
 
 const isLoopback = host => host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
@@ -22,13 +24,19 @@ export function parseDeepLink(value) {
 /** Une page de l'application peut-elle appeler les actions du launcher (IPC) ? Seulement l'interface embarquée (ou le serveur Vite en développement). */
 export function createTrust({ rendererFileUrl, devUrl }) {
   const parse = value => { try { return new URL(value); } catch { return null; } };
-  const base = parse(rendererFileUrl);
+  // Le fichier désigné, et non le texte de l'adresse : Node écrit « ~ » %7E et « [ » %5B alors que Chromium les laisse tels quels.
+  // La version portable s'exécute dans %TEMP%, souvent un nom court Windows (C:UsersJEANDU~1…).
+  const filePath = url => {
+    if (url?.protocol !== 'file:') return null;
+    try { const path = fileURLToPath(url); return process.platform === 'win32' ? path.toLowerCase() : path; } catch { return null; }
+  };
+  const base = filePath(parse(rendererFileUrl));
   const dev = devUrl ? parse(devUrl) : null;
   const trustedFrame = value => {
     const url = parse(value);
     if (!url) return false;
     if (dev && url.origin === dev.origin) return true;
-    return Boolean(base) && url.protocol === 'file:' && url.pathname === base.pathname;
+    return base !== null && filePath(url) === base;
   };
   return { trustedFrame, allowNavigation: trustedFrame, isExternal: value => { const url = parse(value); return url?.protocol === 'https:' || url?.protocol === 'http:'; } };
 }

@@ -9,9 +9,11 @@ module.exports = {
   files: ['electron/**/*', 'dist/**/*', 'build/icon.png', 'package.json'],
   // electron-builder écarte les dossiers node_modules : celui du service réseau (« ws ») est donc copié par une entrée à part.
   extraResources: [
-    { from: 'payload', to: 'payload', filter: ['**/*', '!node_modules/**', '!**/.gitkeep'] },
+    { from: 'payload', to: 'payload', filter: ['**/*', '!node_modules/**', '!**/.gitkeep', '!phone/**', '!phone-public/**'] },
     { from: 'payload/node_modules/ws', to: 'payload/node_modules/ws', filter: ['**/*'] },
     { from: 'payload/native/build', to: 'heavymp/native/build', filter: ['heavymp-ui.dll', 'WebView2Loader.dll'] },
+    // Édition publique : pas de téléphone. heavymp-ui.dll lit la page de son écran dans heavymp/phone/web.
+    { from: 'payload/phone-public', to: 'heavymp/phone' },
   ],
   asar: true,
   protocols: [{ name: 'HeavyMP', schemes: ['heavymp'] }],
