@@ -259,10 +259,11 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!selected?.online) { lastContentCheck.current = ""; return; }
     if (!bridge?.prepareServer || !launcher?.game || launcher.busy || launcher.running || selecting || launcher.config?.serverId !== selected.id) return;
-    const key = JSON.stringify([selected.id, selected.contentRevision, launcher.game.root]);
+    const autoDownload = launcher.autoServerUpdates === true;
+    const key = JSON.stringify([selected.id, selected.contentRevision, launcher.game.root, autoDownload, Boolean(selected.hasCache)]);
     if (lastContentCheck.current === key) return;
     lastContentCheck.current = key;
-    void run("prepareServer", [selected.id, false], true).then(() => loadBrowser());
+    void run("prepareServer", [selected.id, autoDownload], !autoDownload).then(() => loadBrowser());
   }, [bridge, launcher, selected, selecting, run, loadBrowser]);
 
   const model = useMemo<PlayModel>(() => {

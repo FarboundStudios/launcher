@@ -71,6 +71,23 @@ function catalogValue(content,serverId){
   packages:content.files.map((file,order)=>({order,name:file.name,size:file.size,sha256:file.sha256,object:'objects/'+file.sha256+'.scs'}))};
 }
 
+async function cleanSupersededFiles(directory,serverId,previous,catalog){
+ const retained=new Set(catalog.packages.map(file=>file.sha256));
+ for(const entry of await readdir(previous.servers,{withFileTypes:true})){
+  if(entry.name===serverId||!entry.isDirectory()||!serverPattern.test(entry.name))continue;
+  const other=await readCacheState(directory,entry.name);
+  for(const file of other?.catalog.packages??[]){
+   if(!other.removed.has(file.sha256))retained.add(file.sha256);
+  }
+ }
+ for(const file of previous.catalog.packages){
+  if(retained.has(file.sha256))continue;
+  const stale=await cachedObject(previous.root,file);
+  if(stale)await unlink(stale);
+  retained.add(file.sha256);
+ }
+}
+
 export async function stageServerContent(plan,{serverId,...options}){
  if(!serverPattern.test(serverId??''))throw Error('Invalid content server.');
  const previous=plan?await readCacheState(options.directory,serverId):null;
@@ -84,6 +101,10 @@ export async function stageServerContent(plan,{serverId,...options}){
  // The pointer is changed only after all objects are verified and the immutable
  // revision description has been written. A failed update keeps the old pointer.
  await atomicJson(join(server,'current.json'),{schema:CONTENT_SCHEMA,revision:content.revision});
+ if(options.download!==false&&previous&&previous.catalog.revision!==content.revision){
+  // An unreadable catalog may still reference the old files.
+  await cleanSupersededFiles(options.directory,serverId,previous,catalog).catch(()=>{});
+ }
  return {root:content.root,catalogPath,catalog};
 }
 

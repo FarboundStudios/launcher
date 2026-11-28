@@ -4,6 +4,7 @@ import {hasMapCareer} from './profile-mods.mjs';
 import {discoverMap,discoverLaunchContent,serverContentOrigin,launchMapSteam,restoreProfileMods} from './content.mjs';
 import {listServerCache,removeServerCacheFile,serverCacheFile,serverCacheFolder,stageServerContent} from './content-manager.mjs';
 import {cacheBase,cacheFolderLabel,moveServerCache} from './cache-location.mjs';
+import {createLauncherUpdater} from './launcher-updater.mjs';
 import {prepareContentSession} from './content-session.mjs';
 import {chooseOptionalProfile,resolveOptionalMods} from './optional-mods.mjs';
 import { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } from 'electron';
@@ -33,6 +34,8 @@ let identityStore, loginTask = null, serverAddress = null;
 const payloadRoot = app.isPackaged ? join(process.resourcesPath, 'payload') : resolve(sourceDirectory, '..', 'payload');
 const bundledRoot = payloadRoot;
 const launcherVersion = app.getVersion();
+const buildMetadata=JSON.parse(await readFile(join(sourceDirectory,'..','package.json'),'utf8'));
+const releasesUrl=`https://github.com/${buildMetadata.heavyMpReleaseRepository??'FarboundStudios/launcher'}/releases`;
 const { cleanName, port } = await import(pathToFileURL(join(payloadRoot, 'server', 'shared', 'protocol.mjs')).href);
 const { canonicalRoom } = await import(pathToFileURL(join(payloadRoot, 'server', 'shared', 'branding.mjs')).href);
 const { describeRefusal } = await import(pathToFileURL(join(payloadRoot, 'server', 'shared', 'refusals.mjs')).href);
@@ -70,7 +73,9 @@ function checkSavedServer(id){
  if(!server)throw Error('This server is not in your list.');
  return server;
 }
-const state = () => ({ launcher: { version: launcherVersion }, update: updater?.status() ?? null, account, updateRequired, game, running, busy, phase, sessionReady, serverContent, error: scrub(error), config: publicConfig(), network: lastStatus ? {
+const state = () => ({ launcher: { version: launcherVersion, releasesUrl, autoUpdateSupported:Boolean(updater) }, update: updater?.status() ?? null,
+  autoLauncherUpdates:preferences.autoLauncherUpdates===true,autoServerUpdates:preferences.autoServerUpdates===true,
+  account, updateRequired, game, running, busy, phase, sessionReady, serverContent, error: scrub(error), config: publicConfig(), network: lastStatus ? {
   connected: lastStatus.connected, mapReady:lastStatus.mapReady??null, telemetry: lastStatus.telemetry, pingMs: lastStatus.pingMs, diagnostics:lastStatus.network??null,
   announcement: lastStatus.connected ? lastStatus.chat?.findLast(message=>message.system===true&&/^\[(?:Announcement|Annonce)\] /.test(message.text))?.text.replace(/^\[(?:Announcement|Annonce)\] /,'') : null,
   players: lastStatus.playerCount??lastStatus.players.length, error: scrub(lastStatus.error), renderer: lastStatus.renderer, appearance: lastStatus.appearance, trailerAppearance:lastStatus.trailerAppearance,
@@ -271,15 +276,35 @@ else {
   settings = await loadSettings(userDirectory);
   identityStore = await createStore(userDirectory);
   account = localAccount();
+  if(app.isPackaged&&process.platform==='win32'&&!process.env.PORTABLE_EXECUTABLE_FILE){
+    const feed=await access(join(process.resourcesPath,'app-update.yml')).then(()=>true,()=>false);
+    if(feed){
+      const {default:electronUpdater}=await import('electron-updater');
+      updater=createLauncherUpdater(electronUpdater.autoUpdater,{
+        onChange:publish,
+        isAutomatic:()=>preferences.autoLauncherUpdates===true,
+        canInstall:async()=>!running&&!busy&&!(await windowsInventory()).running&&!busy,
+      });
+    }
+  }
   openLink = link => {
     const route = parseDeepLink(link);
     if (route && !window.isDestroyed()) { showWindow(); window.webContents.send('launcher:navigate', route); }
   };
-  // Pas de mise à jour automatique : une nouvelle version s'installe à la main.
-  ipcMain.handle('launcher:update', async event => {
+  ipcMain.handle('launcher:update', async (event,command) => {
     if (!trusted(event)) throw new Error('Action not allowed.');
-    return { ok: false, error: scrub('Install the new version manually.') };
+    if (!updater||!['check','download','install'].includes(command)) return {ok:false,error:'Open Releases to update this build.'};
+    if(command==='install'&&(running||busy))return {ok:false,error:'Close ETS2 and wait for launcher tasks to finish before installing.'};
+    await updater.command(command);
+    const update=updater.status();
+    return update.status==='error'?{ok:false,error:update.error}:{ok:true};
   });
+  ipcMain.handle('launcher:autoUpdate', (event,category,enabled) => action(event,async()=>{
+    if(!['autoLauncherUpdates','autoServerUpdates'].includes(category)||typeof enabled!=='boolean')throw Error('Invalid update preference.');
+    if(category==='autoLauncherUpdates'&&!updater)throw Error('Automatic launcher updates require the Windows installer.');
+    preferences={...preferences,[category]:enabled};
+    await savePreferences();
+  }));
   // Connexion Steam du launcher : navigateur par défaut → retour local → confirmation par Steam → nom et avatar du profil public.
   ipcMain.handle('launcher:signIn', async event => {
     if (!trusted(event)) throw new Error('Action not allowed.');
@@ -371,8 +396,8 @@ else {
     const picked=await dialog.showOpenDialog(window,{title:'Choose a location for all server cache files',properties:['openDirectory']});
     if(picked.canceled)return {};
     const target=join(picked.filePaths[0],'HeavyMP Server Cache');
-    const {response}=await dialog.showMessageBox(window,{type:'question',title:'Move server cache',message:'Move all downloaded server files?',
-      detail:`The new cache folder will be ${target}.`,buttons:['Cancel','Move files'],defaultId:0,cancelId:0});
+    const {response}=await dialog.showMessageBox(window,{type:'question',title:'Change server cache folder',message:'Use this folder for server files?',
+      detail:`The new cache folder will be ${target}. Available downloads will move to it. You can download missing files again.`,buttons:['Cancel','Use folder'],defaultId:0,cancelId:0});
     if(response!==1)return {};
     if((await windowsInventory()).running)throw Error('Close ETS2 before moving server files.');
     phase='Moving server cache…';publish();
@@ -609,14 +634,16 @@ else {
   const initialLink = pendingLink;
   if (initialLink) window.webContents.once('did-finish-load', () => setTimeout(() => openLink(initialLink), 300));
   try { await detect(); } catch (e) { error = e.message; publish(); }
-    const polling = setInterval(async () => {
+  void updater?.tick();
+  const polling = setInterval(async () => {
     try { const next = (await windowsInventory()).running; if(!next&&!busy&&running){resetGameSession();await restoreStoppedProfiles();}if (next !== running) { running = next; publish(); } } catch(e) {if(error!==e.message){error=e.message;publish();}}
+    void updater?.tick();
   }, 3000);
   app.on('window-all-closed', () => app.quit());
   let quitting=false;
   app.on('before-quit', event => {
     if(quitting)return;event.preventDefault();quitting=true;
-    clearInterval(polling);stopMapWatch();updater?.stop();client?.close().catch(()=>{});
+    clearInterval(polling);stopMapWatch();client?.close().catch(()=>{});
     restoreStoppedProfiles().catch(()=>{}).finally(()=>app.quit());
   });
 }

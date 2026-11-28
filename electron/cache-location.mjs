@@ -1,30 +1,74 @@
 import {createHash, randomBytes} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {cp, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, rmdir, symlink, unlink, writeFile} from 'node:fs/promises';
-import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
+import {access, cp, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, rmdir, symlink, unlink, writeFile} from 'node:fs/promises';
+import {dirname, isAbsolute, join, parse, relative, resolve, sep} from 'node:path';
 
 const folderName='HeavyMP Server Cache';
 const markerName='heavy-mp-cache.json';
 const markerContents='HeavyMP server cache v1\n';
 const absolute=path=>process.platform==='win32'?resolve(path).toLowerCase():resolve(path);
 const same=(left,right)=>absolute(left)===absolute(right);
+const cacheTasks=new Map();
+
+function cacheTask(userDirectory,work){
+ const key=absolute(userDirectory);
+ const next=(cacheTasks.get(key)??Promise.resolve()).catch(()=>{}).then(work);
+ cacheTasks.set(key,next);
+ return next.finally(()=>{if(cacheTasks.get(key)===next)cacheTasks.delete(key);});
+}
 
 async function info(path){
  try{return await lstat(path);}catch(error){if(error.code==='ENOENT')return null;throw error;}
 }
 
-export async function cacheBase(userDirectory){
+async function isManaged(base){
+ const path=join(base,markerName),marker=await info(path);
+ return marker?.isFile()&&!marker.isSymbolicLink()&&marker.size===Buffer.byteLength(markerContents)&&
+  await readFile(path,'utf8')===markerContents;
+}
+
+async function cacheStorage(userDirectory){
  const alias=join(userDirectory,'content');
  const entry=await info(alias);
- if(!entry||entry.isDirectory()&&!entry.isSymbolicLink())return userDirectory;
+ if(!entry||entry.isDirectory()&&!entry.isSymbolicLink())return {base:userDirectory};
  if(!entry.isSymbolicLink())throw Error('Invalid HeavyMP cache folder.');
  let target;
- try{target=await realpath(alias);}catch{throw Error('The selected HeavyMP cache drive is unavailable. Reconnect it to use server files.');}
+ try{target=await realpath(alias);}
+ catch(error){
+  if(error.code!=='ENOENT')throw error;
+  try{target=await readlink(alias);}catch(failure){if(failure.code==='ENOENT')return {base:userDirectory};throw failure;}
+  const base=dirname(target);
+  if(!isAbsolute(target)||!same(target,join(base,'content'))||!same(base,join(dirname(base),folderName))){
+   throw Error('The cache link points outside managed HeavyMP storage.');
+  }
+  return {missing:target};
+ }
  const base=dirname(target);
- const marker=await info(join(base,markerName));
- if(!same(target,join(base,'content'))||!marker?.isFile()||marker.isSymbolicLink()||marker.size!==Buffer.byteLength(markerContents)||
-  await readFile(join(base,markerName),'utf8')!==markerContents||!(await info(target))?.isDirectory())throw Error('The cache link points outside managed HeavyMP storage.');
- return base;
+ if(!same(target,join(base,'content'))||!await isManaged(base)||!(await info(target))?.isDirectory())throw Error('The cache link points outside managed HeavyMP storage.');
+ return {base};
+}
+
+async function recoverCache(userDirectory){
+ const {base,missing}=await cacheStorage(userDirectory);
+ if(!missing)return base;
+ try{await access(parse(missing).root);}catch{
+  throw Error('The selected HeavyMP cache drive is unavailable. Reconnect it or choose another cache folder in Settings.');
+ }
+ const previousBase=dirname(missing);
+ if((await info(previousBase))?.isDirectory()&&same(await realpath(previousBase),previousBase)&&await isManaged(previousBase)){
+  await mkdir(missing).catch(error=>{if(error.code!=='EEXIST')throw error;});
+ }else{
+  // Discard only the dangling alias. Cache downloads can rebuild the default directory.
+  await unlink(join(userDirectory,'content')).catch(error=>{if(error.code!=='ENOENT')throw error;});
+ }
+ const restored=await cacheStorage(userDirectory);
+ if(!restored.base)throw Error('The cache folder changed during recovery. Choose a cache folder in Settings.');
+ return restored.base;
+}
+
+export async function cacheBase(userDirectory){
+ const {base}=await cacheStorage(userDirectory);
+ return base??cacheTask(userDirectory,()=>recoverCache(userDirectory));
 }
 
 export async function cacheFolderLabel(userDirectory){
@@ -74,14 +118,18 @@ async function removeVerifiedCopy(path,expectedParent){
  await rm(path,{recursive:true});
 }
 
-export async function moveServerCache(userDirectory,pickedFolder,{progress=()=>{}}={}){
- const oldBase=await cacheBase(userDirectory);
- const oldContent=join(oldBase,'content'),alias=join(userDirectory,'content');
+export function moveServerCache(userDirectory,pickedFolder,options){
+ return cacheTask(userDirectory,()=>moveCache(userDirectory,pickedFolder,options));
+}
+
+async function moveCache(userDirectory,pickedFolder,{progress=()=>{}}={}){
+ const {base:oldBase}=await cacheStorage(userDirectory);
+ const oldContent=oldBase&&join(oldBase,'content'),alias=join(userDirectory,'content');
  const parent=await realpath(pickedFolder);
  const destinationBase=join(parent,folderName);
  const destination=join(destinationBase,'content');
- if(same(oldBase,destinationBase))return {path:destination};
- if(contains(oldContent,destination)||contains(destination,oldContent)||same(destination,alias)){
+ if(oldBase&&same(oldBase,destinationBase))return {path:destination};
+ if(same(destination,alias)||oldContent&&(contains(oldContent,destination)||contains(destination,oldContent))){
   throw Error('Choose a folder outside the current HeavyMP cache.');
  }
  await mkdir(destinationBase,{recursive:true});
@@ -89,7 +137,7 @@ export async function moveServerCache(userDirectory,pickedFolder,{progress=()=>{
  const marker=join(destinationBase,markerName);
  const oldMarker=await info(marker);
  if(oldMarker){
-  if(!oldMarker.isFile()||oldMarker.isSymbolicLink()||oldMarker.size!==Buffer.byteLength(markerContents)||await readFile(marker,'utf8')!==markerContents)throw Error('The selected folder already contains other data.');
+  if(!await isManaged(destinationBase))throw Error('The selected folder already contains other data.');
  }else{
   if((await readdir(destinationBase)).length)throw Error('The selected folder already contains other data.');
   await writeFile(marker,markerContents,{flag:'wx'});
@@ -101,7 +149,7 @@ export async function moveServerCache(userDirectory,pickedFolder,{progress=()=>{
  const previousAlias=join(userDirectory,'.previous-cache-'+suffix);
  const hadAlias=Boolean(await info(alias));
  try{
-  const cachedFiles=hadAlias?await tree(oldContent):[];
+  const cachedFiles=hadAlias&&oldContent?await tree(oldContent):[];
   const total=cachedFiles.reduce((sum,file)=>sum+file.size,0);
   await mkdir(scratch);
   let copied=0;
@@ -126,14 +174,15 @@ export async function moveServerCache(userDirectory,pickedFolder,{progress=()=>{
  let oldCopy=null;
  if(hadAlias){
   try{
-   if(same(oldBase,userDirectory))await removeVerifiedCopy(previousAlias,userDirectory);
+   if(!oldBase)await unlink(previousAlias);
+   else if(same(oldBase,userDirectory))await removeVerifiedCopy(previousAlias,userDirectory);
    else{
     if(!same(await realpath(previousAlias),oldContent))throw Error('The old cache link changed.');
     if(process.platform==='win32')await rmdir(previousAlias);
     else await unlink(previousAlias);
     await removeVerifiedCopy(oldContent,oldBase);
    }
-  }catch{oldCopy=same(oldBase,userDirectory)?previousAlias:oldContent;}
+  }catch{oldCopy=oldBase&&!same(oldBase,userDirectory)?oldContent:previousAlias;}
  }
  return {path:destination,oldCopy};
 }

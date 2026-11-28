@@ -1,4 +1,7 @@
 // Construction de l'installateur Windows (NSIS) et de la version portable.
+const releaseRepository = process.env.HEAVYMP_RELEASE_REPOSITORY ?? 'FarboundStudios/launcher';
+if (!/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(releaseRepository)) throw Error('HEAVYMP_RELEASE_REPOSITORY must be owner/repository.');
+const [owner, repo] = releaseRepository.split('/');
 // Le service réseau, le client, le protocole commun, le téléphone et les binaires sont copiés dans resources/payload.
 module.exports = {
   appId: 'com.heavymp.launcher',
@@ -6,6 +9,8 @@ module.exports = {
   executableName: 'HeavyMP',
   artifactName: 'HeavyMP-Setup-${version}.${ext}',
   directories: { output: 'release' },
+  extraMetadata: { heavyMpReleaseRepository: releaseRepository },
+  publish: { provider: 'github', owner, repo, releaseType: 'release' },
   files: ['electron/**/*', 'dist/**/*', 'build/icon.png', 'package.json', 'LICENSE'],
   // electron-builder écarte les dossiers node_modules : celui du service réseau (« ws ») est donc copié par une entrée à part.
   extraResources: [

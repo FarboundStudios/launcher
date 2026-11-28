@@ -58,6 +58,7 @@ export function mockBridge(): Bridge {
     prepareServer: async (id) => ({ ok: true, state: push({ serverContent: { serverId: id, revision: null, stage: "empty" } }) }),
     launch: async () => { push({ running: true }); return { ok: true, state }; },
     update: async () => ({ ok: true, state }),
+    autoUpdate: async () => ({ ok: true, state }),
     windowControl: async () => undefined,
     signIn: async () => ({ ok: true }),
     me: async () => ({ signedIn: true, name: "Trix", avatar: null, servers: servers.slice(0, 2).map(({ id, name }) => ({ id, name })) }),

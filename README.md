@@ -25,6 +25,10 @@ HeavyMP reads the active Steam account’s ETS2 `-homedir` option and verifies t
 
 Open **Settings → Server storage** to choose a location for every server’s cache. The launcher copies and verifies existing downloads before switching locations. Each server has its own row and identifier, with **Open folder**, **View files**, and **Uninstall**. Update a server to restore removed archives. Archives used by other servers stay available to those servers.
 
+If the cache folder is deleted, the launcher recreates it when its managed location is intact or uses the default local cache if the managed folder is gone. If the drive is disconnected, reconnect it to use your downloads again or choose another cache folder in Settings.
+
+Enable automatic server file updates in **Settings → Server storage**. The launcher updates the selected server, verifies any new downloads, and removes superseded archives when no other server needs them.
+
 If you host the HeavyMP server in Docker, add each instance’s public HTTPS origin under **Settings → Servers**, for example `https://mp.example.com`. Use the same origin you entered when creating or importing that instance in Server Manager. The Dockerfile and hosting guide are in the [HeavyMP server repository](../scs-server).
 
 ```
@@ -85,8 +89,12 @@ The plugin and the network protocol keep their file names: they are compiled int
 
 ```bash
 npm run package            # NSIS installer: release/HeavyMP-Setup-<version>.exe
-npm run package:portable   # portable: release/HeavyMP-Portable-<version>.exe
+npm run package:portable   # portable: release/HeavyMP-Launcher-Portable-<version>.exe
 ```
+
+The installed Windows launcher shows its version in the title bar and checks for updates under **Settings → Launcher**. Enable automatic updates there to install verified updates after ETS2 closes. Portable builds link to the same Releases page for manual updates.
+
+The installer uses `FarboundStudios/launcher` as its default update feed. Set `HEAVYMP_RELEASE_REPOSITORY` to `owner/repository` when building for a fork. Publish the installer, `latest.yml`, and its blockmap together in a public GitHub release whose `v` tag matches `package.json`.
 
 `npm run package` syncs the payload, builds the interface and checks that every file is present. Installers are unsigned unless you configure a
 certificate for electron-builder.

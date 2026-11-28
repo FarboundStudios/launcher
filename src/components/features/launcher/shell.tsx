@@ -37,7 +37,7 @@ const NAV = [
 const condensed = "font-[family-name:var(--font-condensed)]";
 
 function TopBar() {
-  const { me, bridge, call } = useLauncher();
+  const { me, launcher, bridge, call } = useLauncher();
   const base = useBase();
   const pathname = usePathname();
   const here = pathname.startsWith(base) ? pathname.slice(base.length) || "" : pathname;
@@ -48,6 +48,7 @@ function TopBar() {
     <header className="hm-drag border-border bg-background relative z-30 flex h-[4.5rem] shrink-0 items-center border-b px-7">
       <Link href={base || "/"} className="hm-nodrag flex items-center gap-3" aria-label="HeavyMP Launcher">
         <span className="hm-title text-2xl">HeavyMP</span>
+        {launcher?.launcher?.version && <span className="text-foreground-muted text-xs">v{launcher.launcher.version}</span>}
         {phase && phase !== "release" && (
           <span className="border-primary/60 text-primary rounded-md border px-1.5 py-0.5 text-[0.6rem] font-bold tracking-[0.18em] uppercase">
             {phase === "private_beta" ? "Closed beta" : "Beta"}
@@ -176,7 +177,7 @@ export function Avatar({ name, src, size = "md" }: { name: string; src?: string 
 }
 
 // ── Updates ─────────────────────────────────────────────────────────────────────────────────────────────────────
-/** Text for state.update; statuses: idle · checking · downloading · available (portable) · ready · restarting · uptodate · error; null = development. */
+/** Text for the Windows launcher's update status. */
 export function updateText(update: NonNullable<ReturnType<typeof useLauncher>["launcher"]>["update"]) {
   if (!update) return t("updUnavailable");
   switch (update.status) {
@@ -186,7 +187,7 @@ export function updateText(update: NonNullable<ReturnType<typeof useLauncher>["l
     case "ready": return t("updReady", update.version);
     case "restarting": return t("updRestarting", update.version);
     case "uptodate": return t("updUpToDate");
-    case "error": return update.error === "invalid" ? t("updErrInvalid") : update.error === "network" ? t("updErrNetwork") : t("updNever");
+    case "error": return "Could not update the launcher. Check your connection and try again.";
     default: return t("updNever");
   }
 }
@@ -196,10 +197,10 @@ function UpdateBar() {
   const { launcher, call } = useLauncher();
   const update = launcher?.update;
   const status = update?.status;
-  const visible = Boolean(update) && (["downloading", "available", "ready", "restarting"].includes(status ?? "") || (status === "error" && update?.error === "invalid"));
+  const visible = Boolean(update) && ["downloading", "available", "ready", "restarting"].includes(status ?? "");
   if (!visible || !update) return null;
   const canAct = status === "ready" || status === "available";
-  const hint = status === "ready" ? (launcher?.running ? t("updBlockedGame") : t("updReadyHint")) : status === "available" ? t("updPortableHint") : "";
+  const hint = status === "ready" && launcher?.running ? t("updBlockedGame") : "";
   return (
     <div aria-live="polite" className="border-primary/30 bg-primary/10 relative z-20 flex shrink-0 items-center gap-4 border-b px-5 py-2 text-sm">
       <span className="font-semibold">{updateText(update)}</span>
@@ -229,7 +230,7 @@ function Blocker() {
   if (!update) { status = t("blockUpdateDev"); action = ["download", t("updDownload")]; }
   else if (update.status === "downloading") { progress = update.progress ?? 0; status = t("updDownloading", update.version ?? "", Math.round(progress * 100)); }
   else if (update.status === "ready" || update.status === "restarting") status = launcher?.running ? t("blockUpdateGame") : t("updRestarting", update.version);
-  else if (update.status === "available") { status = t("updPortableHint"); action = ["download", t("updDownload")]; }
+  else if (update.status === "available") { status = t("updAvailable", update.version); action = ["download", t("updDownload")]; }
   else if (update.status === "uptodate") { status = t("blockUpdateNone"); action = ["check", t("updCheckNow")]; }
   else if (update.status === "error") { status = update.error === "invalid" ? t("updErrInvalid") : t("updErrNetwork"); action = ["check", t("updCheckNow")]; }
   return (

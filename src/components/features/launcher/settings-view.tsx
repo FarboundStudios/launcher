@@ -51,7 +51,27 @@ export function SettingsView() {
 
         <Card title="Launcher">
           <p className="text-foreground-muted mt-1 text-sm">{t("updVersion", launcher?.launcher?.version ?? "—")}</p>
-          <p className="text-foreground-muted mt-2 text-sm">{updateText(null)}</p>
+          {launcher?.launcher?.autoUpdateSupported ? (
+            <>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={launcher.autoLauncherUpdates === true} disabled={busy} onChange={(event) => void call("autoUpdate", "autoLauncherUpdates", event.currentTarget.checked)} />
+                Automatically update the launcher
+              </label>
+              <p role="status" className="text-foreground-muted mt-2 text-sm">{updateText(launcher.update)}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {launcher.update?.status === "available" ? (
+                  <button type="button" className={ghost} onClick={() => void call("update", "download")}>Download update</button>
+                ) : launcher.update?.status === "ready" ? (
+                  <button type="button" className={ghost} disabled={busy || launcher.running} onClick={() => void call("update", "install")}>Install and restart</button>
+                ) : (
+                  <button type="button" className={ghost} disabled={["checking", "downloading", "restarting"].includes(launcher.update?.status ?? "")} onClick={() => void call("update", "check")}>Check for updates</button>
+                )}
+              </div>
+            </>
+          ) : launcher && (
+            <p className="text-foreground-muted mt-2 text-sm">Use the Windows installer to enable automatic launcher updates.</p>
+          )}
+          {launcher?.launcher?.releasesUrl && <button type="button" className={`${ghost} mt-3`} onClick={() => void call("openExternal", launcher.launcher!.releasesUrl!)}>GitHub Releases</button>}
         </Card>
 
         <ServersCard />
@@ -147,6 +167,10 @@ function ServerStorageCard() {
   return (
     <Card title="Server storage">
       <p className="text-foreground-muted mt-1 text-sm">All downloaded server files use this location.</p>
+      <label className="mt-3 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={launcher?.autoServerUpdates === true} disabled={locked || !launcher} onChange={(event) => void call("autoUpdate", "autoServerUpdates", event.currentTarget.checked)} />
+        Automatically update files for the selected server
+      </label>
       <p className="bg-background text-foreground-subtle mt-3 break-all rounded-xl px-4 py-2.5 font-mono text-xs select-text">{path || "Checking cache location…"}</p>
       <button type="button" className={`${ghost} mt-3`} disabled={locked} onClick={() => void move()}>
         <FolderOpen className="size-4" aria-hidden /> Choose cache folder

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('launcher', {
   prepareServer: call('launcher:prepareServer'),
   launch: call('launcher:launch'),
   update: call('launcher:update'),
+  autoUpdate: call('launcher:autoUpdate'),
   windowControl: call('launcher:window'),
   signIn: call('launcher:signIn'),
   me: call('launcher:me'),

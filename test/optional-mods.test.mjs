@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWriteStream} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {appendFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {appendFile, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -15,7 +15,7 @@ import {CONTENT_EXECUTABLE_SHA256, prepareContentSession, orderedContent} from '
 import {discoverLaunchContent} from '../electron/content.mjs';
 import {cachedContentRevision,listServerCache,removeServerCacheFile,serverCacheFile,serverCacheFolder,stageServerContent} from '../electron/content-manager.mjs';
 import {detectGameHome,gameLaunchOptions,validateMultiplayerLaunch} from '../electron/game.mjs';
-import {cacheBase,moveServerCache} from '../electron/cache-location.mjs';
+import {cacheBase,cacheFolderLabel,moveServerCache} from '../electron/cache-location.mjs';
 import {mapRevision} from '../payload/server/shared/content.mjs';
 import {describeOptionalOrder} from '../payload/server/shared/optional-order.mjs';
 
@@ -373,6 +373,19 @@ test('checks cached server revisions, resumes only missing files and keeps other
   assert.equal(await cachedContentRevision(context.directory,'events'),before.revision);
   await stageServerContent(after,{...options,download:false,fetch:noDownload});
   assert.equal(progress.at(-1).totalBytes,0);
+
+  const replacement=resource('replacement.scs','replacement');
+  const next=plan(replacement.file);
+  const object=hash=>join(context.directory,'content','objects',hash+'.scs');
+  await assert.rejects(stageServerContent(next,{...options,fetch:()=>new Response(null,{status:503})}));
+  assert.equal(await cachedContentRevision(context.directory,'relay'),after.revision);
+  assert.ok(await lstat(object(update.file.sha256)));
+
+  await stageServerContent(next,{...options,fetch:()=>new Response(replacement.bytes)});
+  assert.equal(await cachedContentRevision(context.directory,'relay'),next.revision);
+  await assert.rejects(lstat(object(update.file.sha256)),{code:'ENOENT'});
+  assert.ok(await lstat(object(shared.file.sha256)));
+  assert.equal(await cachedContentRevision(context.directory,'events'),before.revision);
 });
 
 test('finds a custom game home only from the active Steam account and parses quoted paths', async t => {
@@ -454,4 +467,51 @@ test('the whole server cache can move without changing the native content path',
   await assert.rejects(lstat(before.path),{code:'ENOENT'});
   assert.equal(await readFile(join(nativeRoot,archive),'utf8'),'cached archive');
   assert.equal(await cacheBase(user),join(second,'HeavyMP Server Cache'));
+});
+
+test('a deleted cache directory is recreated if the managed location still exists', async t => {
+  const {directory}=await fixture(t);
+  const user=join(directory,'user');
+  await mkdir(user);
+  const {path}=await moveServerCache(user,directory);
+  await rm(path,{recursive:true});
+
+  assert.equal(await cacheFolderLabel(user),path);
+  assert.ok((await lstat(path)).isDirectory());
+  assert.ok((await lstat(join(user,'content'))).isSymbolicLink());
+});
+
+test('a deleted managed cache on an available drive falls back to the default cache', async t => {
+  const {directory}=await fixture(t);
+  const user=join(directory,'user');
+  await mkdir(user);
+  await moveServerCache(user,directory);
+  const managed=join(directory,'HeavyMP Server Cache');
+  await rm(managed,{recursive:true});
+
+  const labels=await Promise.all([cacheFolderLabel(user),cacheFolderLabel(user),cacheFolderLabel(user)]);
+  assert.deepEqual(labels,Array(3).fill(join(user,'content')));
+  await assert.rejects(lstat(join(user,'content')),{code:'ENOENT'});
+  await assert.rejects(lstat(managed),{code:'ENOENT'});
+});
+
+test('an unavailable Windows cache drive can be replaced by choosing a new folder', {skip:process.platform!=='win32'}, async t => {
+  const {directory}=await fixture(t);
+  const user=join(directory,'user');
+  await mkdir(user);
+  let unplugged;
+  for(const letter of 'ZYXWVUTSRQPONMLKJIHGFED'){
+    if(await lstat(letter+':\\').catch(error=>{if(error.code==='ENOENT')return null;throw error;}))continue;
+    unplugged=join(letter+':\\','HeavyMP Server Cache','content');
+    break;
+  }
+  if(!unplugged){t.skip('No unused drive letter');return;}
+
+  await symlink(unplugged,join(user,'content'),'junction');
+  await assert.rejects(cacheBase(user),/drive is unavailable/);
+  assert.equal(await cacheFolderLabel(user),unplugged);
+  const {path,oldCopy}=await moveServerCache(user,directory);
+  assert.equal(oldCopy,null);
+  assert.equal(await cacheFolderLabel(user),path);
+  assert.ok((await lstat(path)).isDirectory());
 });

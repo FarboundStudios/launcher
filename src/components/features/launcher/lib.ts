@@ -30,6 +30,8 @@ export type LauncherState = {
   game?: { version?: string; root?: string; compatible?: boolean; requiredVersion?: string } | null;
   running?: boolean;
   busy?: boolean;
+  autoLauncherUpdates?: boolean;
+  autoServerUpdates?: boolean;
   sessionReady?: boolean;
   serverContent?: ServerContentProgress | null;
   phase?: string;
@@ -39,7 +41,7 @@ export type LauncherState = {
   account?: { ban?: Ban | null; steamLinked?: boolean; betaAccess?: boolean; signedIn?: boolean; name?: string | null; rank?: { name: string; color?: string } | null };
   update?: { status: string; version?: string; progress?: number; notes?: string; error?: string } | null;
   updateRequired?: { minVersion?: string } | null;
-  launcher?: { version?: string };
+  launcher?: { version?: string; releasesUrl?: string; autoUpdateSupported?: boolean };
 };
 
 /** A server of the directory (data/server-browser). Never an address or a port. */
@@ -105,6 +107,7 @@ export type Bridge = {
   prepareServer(id: string, download: boolean): Promise<Result>;
   launch(): Promise<Result>;
   update(command: "check" | "install" | "download"): Promise<Result>;
+  autoUpdate(category: "autoLauncherUpdates" | "autoServerUpdates", enabled: boolean): Promise<Result>;
   windowControl(action: "minimize" | "toggleMaximize" | "close"): Promise<unknown>;
   onState(callback: (state: LauncherState) => void): () => void;
   /** Steam sign-in of the launcher: opens the browser, waits for Steam, then reads the public profile. */
