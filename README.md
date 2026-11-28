@@ -25,6 +25,8 @@ HeavyMP reads the active Steam account’s ETS2 `-homedir` option and verifies t
 
 Open **Settings → Server storage** to choose a location for every server’s cache. The launcher copies and verifies existing downloads before switching locations. Each server has its own row and identifier, with **Open folder**, **View files**, and **Uninstall**. Update a server to restore removed archives. Archives used by other servers stay available to those servers.
 
+If you host the HeavyMP server in Docker, add each instance’s public HTTPS origin under **Settings → Servers**, for example `https://mp.example.com`. Use the same origin you entered when creating or importing that instance in Server Manager. The Dockerfile and hosting guide are in the [HeavyMP server repository](../scs-server).
+
 ```
 ┌──────────────────────────── HeavyMP Launcher (Electron) ───────────────────────────┐
 │  Interface (React + Vite, bundled)      Main process (Node)                         │
