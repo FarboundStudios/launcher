@@ -4,7 +4,7 @@ import {hasMapCareer} from './profile-mods.mjs';
 import {discoverMap,discoverLaunchContent,serverContentOrigin,launchMapSteam,restoreProfileMods} from './content.mjs';
 import {listServerCache,removeServerCacheFile,serverCacheFile,serverCacheFolder,stageServerContent} from './content-manager.mjs';
 import {cacheBase,cacheFolderLabel,moveServerCache} from './cache-location.mjs';
-import {createLauncherUpdater} from './launcher-updater.mjs';
+import {createLauncherUpdater,launcherUpdatesEnabled} from './launcher-updater.mjs';
 import {prepareContentSession} from './content-session.mjs';
 import {chooseOptionalProfile,resolveOptionalMods} from './optional-mods.mjs';
 import { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } from 'electron';
@@ -74,7 +74,7 @@ function checkSavedServer(id){
  return server;
 }
 const state = () => ({ launcher: { version: launcherVersion, releasesUrl, autoUpdateSupported:Boolean(updater) }, update: updater?.status() ?? null,
-  autoLauncherUpdates:preferences.autoLauncherUpdates===true,autoServerUpdates:preferences.autoServerUpdates===true,
+  autoLauncherUpdates:launcherUpdatesEnabled(preferences),autoServerUpdates:preferences.autoServerUpdates===true,
   account, updateRequired, game, running, busy, phase, sessionReady, serverContent, error: scrub(error), config: publicConfig(), network: lastStatus ? {
   connected: lastStatus.connected, mapReady:lastStatus.mapReady??null, telemetry: lastStatus.telemetry, pingMs: lastStatus.pingMs, diagnostics:lastStatus.network??null,
   announcement: lastStatus.connected ? lastStatus.chat?.findLast(message=>message.system===true&&/^\[(?:Announcement|Annonce)\] /.test(message.text))?.text.replace(/^\[(?:Announcement|Annonce)\] /,'') : null,
@@ -282,7 +282,7 @@ else {
       const {default:electronUpdater}=await import('electron-updater');
       updater=createLauncherUpdater(electronUpdater.autoUpdater,{
         onChange:publish,
-        isAutomatic:()=>preferences.autoLauncherUpdates===true,
+        isAutomatic:()=>launcherUpdatesEnabled(preferences),
         canInstall:async()=>!running&&!busy&&!(await windowsInventory()).running&&!busy,
       });
     }

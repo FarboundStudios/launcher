@@ -92,7 +92,7 @@ npm run package            # NSIS installer: release/HeavyMP-Setup-<version>.exe
 npm run package:portable   # portable: release/HeavyMP-Launcher-Portable-<version>.exe
 ```
 
-The installed Windows launcher shows its version in the title bar and checks for updates under **Settings → Launcher**. Enable automatic updates there to install verified updates after ETS2 closes. Portable builds link to the same Releases page for manual updates.
+The installed Windows launcher shows its version in the title bar. Automatic updates are enabled by default and install verified updates after ETS2 closes. Manage this option or check manually under **Settings → Launcher**. Portable builds link to the same Releases page for manual updates.
 
 The installer uses `FarboundStudios/launcher` as its default update feed. Set `HEAVYMP_RELEASE_REPOSITORY` to `owner/repository` when building for a fork. Publish the installer, `latest.yml`, and its blockmap together in a public GitHub release whose `v` tag matches `package.json`.
 

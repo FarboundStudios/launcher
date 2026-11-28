@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import test from 'node:test';
-import {createLauncherUpdater} from '../electron/launcher-updater.mjs';
+import {createLauncherUpdater,launcherUpdatesEnabled} from '../electron/launcher-updater.mjs';
+
+test('installed launcher updates are enabled unless the user opted out',()=>{
+ assert.equal(launcherUpdatesEnabled({}),true);
+ assert.equal(launcherUpdatesEnabled({autoLauncherUpdates:false}),false);
+ assert.equal(launcherUpdatesEnabled({autoLauncherUpdates:true}),true);
+});
 
 test('automatic launcher updates wait for ETS2 to close and respect opt-out',async()=>{
  const source=new EventEmitter(),version='1.0.15',statuses=[];

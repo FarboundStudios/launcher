@@ -4,7 +4,7 @@
 
 ### Added
 
-- Show the launcher version in the title bar and offer automatic launcher updates for the Windows installer build using its configured GitHub Releases repository.
+- Show the launcher version in the title bar and enable automatic launcher updates by default for the Windows installer build using its configured GitHub Releases repository.
 - Add an option to automatically download verified files for the selected server.
 
 - Open per-server pages showing branding, descriptions, community links, collision and AI traffic status, and optional mod allowlists with Workshop and local acquisition links.

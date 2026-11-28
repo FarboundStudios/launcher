@@ -1,3 +1,7 @@
+export function launcherUpdatesEnabled(preferences){
+ return preferences?.autoLauncherUpdates!==false;
+}
+
 export function createLauncherUpdater(updater,{onChange,canInstall,isAutomatic}){
  updater.autoDownload=false;
  updater.autoInstallOnAppQuit=false;
