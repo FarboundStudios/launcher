@@ -23,4 +23,5 @@
 
 ### Fixed
 
+- Bundle the ETS2 bridge that supports Steam’s `-homedir` option and managed caches on other drives. Packaging now rejects an incompatible bridge.
 - Recover from a deleted server cache and allow selecting a new cache folder when the previous drive is unavailable.

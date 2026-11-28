@@ -11,6 +11,10 @@ module.exports = {
   directories: { output: 'release' },
   extraMetadata: { heavyMpReleaseRepository: releaseRepository },
   publish: { provider: 'github', owner, repo, releaseType: 'release' },
+  beforePack: async ({ packager }) => {
+    const { checkPayload } = await import('./scripts/check-payload.mjs');
+    await checkPayload(packager.appDir);
+  },
   files: ['electron/**/*', 'dist/**/*', 'build/icon.png', 'package.json', 'LICENSE'],
   // electron-builder écarte les dossiers node_modules : celui du service réseau (« ws ») est donc copié par une entrée à part.
   extraResources: [

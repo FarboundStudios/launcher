@@ -73,7 +73,7 @@ No binaries or server yet? The interface alone runs in a browser with simulated 
 
 ### Binaries
 
-These files are build outputs or third-party runtimes, so they are **not versioned**; they go in `payload/`:
+The launcher bundles these build outputs and third-party runtimes from `payload/`:
 
 | File | What |
 |---|---|
@@ -96,7 +96,7 @@ The installed Windows launcher shows its version in the title bar and checks for
 
 The installer uses `FarboundStudios/launcher` as its default update feed. Set `HEAVYMP_RELEASE_REPOSITORY` to `owner/repository` when building for a fork. Publish the installer, `latest.yml`, and its blockmap together in a public GitHub release whose `v` tag matches `package.json`.
 
-`npm run package` syncs the payload, builds the interface and checks that every file is present. Installers are unsigned unless you configure a
+`npm run package` syncs the payload, builds the interface and verifies that the bundled ETS2 bridge supports custom game folders and relocated caches. Installers are unsigned unless you configure a
 certificate for electron-builder.
 
 ## Data on your PC
