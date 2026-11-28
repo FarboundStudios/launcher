@@ -4,6 +4,7 @@ import { asset } from "@/lib/asset";
 import { AlertTriangle, Check, LogOut, Minus, Square, X } from "lucide-react";
 import { cx } from "@/components/ui/common/cx";
 import { LauncherProvider, useLauncher } from "./provider";
+import { CareerPicker } from "./career-picker";
 import { t } from "./lib";
 
 /** Links of the screens. The whole site is the launcher: no prefix. */
@@ -22,6 +23,7 @@ export function LauncherShell({ children }: { children: ReactNode }) {
           {children}
           <Blocker />
         </main>
+        <CareerPicker />
         <Toasts />
       </div>
     </LauncherProvider>

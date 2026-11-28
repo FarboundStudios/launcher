@@ -72,6 +72,19 @@ test('Workshop selection uses the installed game version and supports folders an
   assert.equal((await stageOptionalMod(item, context)).files.length, 2);
 });
 
+test('an optional Workshop folder can be staged with its stored manifest', { timeout: 5000 }, async t => {
+  const context = await fixture(t);
+  const item = join(context.directory, '123456789');
+  const universal = join(item, 'universal');
+  await mkdir(join(universal, 'def'), {recursive: true});
+  await writeFile(join(item, 'versions.sii'), 'SiiNunit\n{\npackage_version_info : .universal { package_name: "universal" }\n}');
+  await writeFile(join(universal, 'manifest.sii'), manifest());
+  await writeFile(join(universal, 'def', 'weather.sii'), 'weather');
+  const {files} = await stageOptionalMod(item, context);
+  assert.equal(files.length, 1);
+  assert.equal((await lstat(join(context.directory, 'content', 'objects', files[0].sha256 + '.scs'))).size, files[0].size);
+});
+
 test('native request keeps the server revision and mounts optional archives before required archives', async t => {
   const context = await fixture(t);
   const path = join(context.directory, 'optional.zip');
@@ -243,10 +256,14 @@ test('Play fills optional slots only from the current profile and preserves serv
   assert.equal(optionalCount,2);
   assert.equal(middle.sha256,createHash('sha256').update(await readFile(join(local,'season-spring.scs'))).digest('hex'));
   assert.equal((await resolveOptionalMods({...request,slots:[]})).groups.length,0);
-  const choice=await chooseOptionalProfile({window:null,home,dialog:{async showMessageBox(_window,options){
-    assert.equal(options.buttons[options.defaultId],'AA');
-    return {response:options.buttons.indexOf('BB')};
-  }}});
+  const choice=await chooseOptionalProfile({home,choose(careers,preferred){
+    assert.equal(careers[preferred].name,'AA');
+    assert.deepEqual(careers.map(career=>career.name),['AA','BB']);
+    assert.ok(careers.every(career=>Object.keys(career).sort().join(',')==='location,name'));
+    return careers.findIndex(career=>career.name==='BB');
+  }});
+  assert.deepEqual(await chooseOptionalProfile({home,choose:()=>null}),{cancelled:true});
+  assert.deepEqual(await chooseOptionalProfile({home,choose:()=>'shared'}),{profile:null,withoutOptional:true});
   const different=await resolveOptionalMods({...request,profileKey:choice.profile.key});
   assert.deepEqual(different.groups,[{after:'map.scs',files:[{
     size:(await lstat(join(local,'season-autumn.scs'))).size,

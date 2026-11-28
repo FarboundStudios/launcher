@@ -139,7 +139,12 @@ async function zipMetadata(path, expectManifest) {
             if (entry.uncompressedSize > MAX_MOD_METADATA || entry.compressedSize > MAX_MOD_METADATA) throw invalid();
             const stream = await promisify(zip.openReadStream.bind(zip))(entry);
             const chunks = [];
-            for await (const chunk of stream) chunks.push(chunk);
+            // yauzl's stored-entry stream emits end in flowing mode.
+            await new Promise((resolve, reject) => {
+              stream.on('data', chunk => chunks.push(chunk));
+              stream.once('error', reject);
+              stream.once('end', resolve);
+            });
             manifest = Buffer.concat(chunks);
           }
           zip.readEntry();

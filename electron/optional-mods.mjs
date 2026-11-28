@@ -8,7 +8,9 @@ import {MAX_MOD_METADATA, modEntryPath, optionalArchiveMetadata} from './optiona
 import {steamLibraries} from './game.mjs';
 import {decodeProfile, profileFromGameLog, profileMods} from './profile-mods.mjs';
 
-const MAX_ADDON_BYTES = 8 * 1024 ** 3;
+const MAX_OPTIONAL_ARCHIVE_GIB = 10;
+const MAX_OPTIONAL_ARCHIVE_BYTES = MAX_OPTIONAL_ARCHIVE_GIB * 1024 ** 3;
+const archiveSelectionError = `Choose a regular .scs or .zip mod file up to ${MAX_OPTIONAL_ARCHIVE_GIB} GiB.`;
 const archiveName = /\.(?:scs|zip)$/i;
 const decode = bytes => new TextDecoder('utf8', {fatal: true}).decode(bytes);
 const missing = error => {
@@ -106,7 +108,7 @@ async function directoryArchive(source, target) {
       if (stat.isDirectory()) await add(file, name + '/');
       else if (stat.isFile()) {
         bytes += stat.size;
-        if (bytes > MAX_ADDON_BYTES) throw Error('The mod is larger than 8 GiB.');
+        if (bytes > MAX_OPTIONAL_ARCHIVE_BYTES) throw Error(`The mod is larger than ${MAX_OPTIONAL_ARCHIVE_GIB} GiB.`);
         zip.addFile(file, name, {compress: false});
       } else throw Error('The mod contains a link or a special file.');
     }
@@ -164,13 +166,14 @@ async function storePackage(source, temp, objects, {expectManifest, gameRoot, ga
   const stat = await lstat(source);
   if (stat.isDirectory()) await directoryArchive(source, temp);
   else {
-    if (!stat.isFile() || !archiveName.test(source) || stat.size > MAX_ADDON_BYTES) {
-      throw Error('Choose a regular .scs or .zip mod file up to 8 GiB.');
+    if (!stat.isFile() || !archiveName.test(source) || stat.size > MAX_OPTIONAL_ARCHIVE_BYTES) {
+      throw Error(archiveSelectionError);
     }
     await copyFile(source, temp, constants.COPYFILE_EXCL);
   }
   const {size} = await lstat(temp);
-  if (size < 22 || size > MAX_ADDON_BYTES) throw Error('Invalid mod archive size.');
+  if (size < 22) throw Error('Invalid mod archive size.');
+  if (size > MAX_OPTIONAL_ARCHIVE_BYTES) throw Error(`The packaged mod is larger than ${MAX_OPTIONAL_ARCHIVE_GIB} GiB.`);
   const manifest = await optionalArchiveMetadata(temp, {expectManifest});
   if (manifest) await requireOptional(manifest, gameVersion, gameRoot);
   const hash = createHash('sha256');
@@ -217,7 +220,7 @@ export async function stageOptionalMod(selected, {directory, gameRoot, gameVersi
   const original=await lstat(source,{bigint:true});
   let record;
   if(original.isFile()){
-    if(!archiveName.test(source)||original.size>BigInt(MAX_ADDON_BYTES))throw Error('Choose a regular .scs or .zip mod file up to 8 GiB.');
+    if(!archiveName.test(source)||original.size>BigInt(MAX_OPTIONAL_ARCHIVE_BYTES))throw Error(archiveSelectionError);
     record=await optionalCacheRecord(content,source).catch(()=>null);
     const cached=record?await reuseOptional(record,fileStamp(original),objects,gameVersion,gameRoot):null;
     if(cached&&fileStamp(await lstat(source,{bigint:true}))===fileStamp(original)){
@@ -388,31 +391,15 @@ export async function resolveOptionalMods({slots,inventory,game,directory,gameHo
   return {groups:planned,skipped,profileFound:true};
 }
 
-export async function chooseOptionalProfile({dialog,window,home}){
+export async function chooseOptionalProfile({choose,home}){
   const {profiles,preferred}=await optionalProfiles(home).catch(()=>({profiles:[],preferred:null}));
   if(profiles.length<=1)return {profile:profiles[0]??null};
-  const perPage=5;
-  let page=preferred?Math.floor(profiles.indexOf(preferred)/perPage):0;
-  for(;;){
-    const visible=profiles.slice(page*perPage,(page+1)*perPage);
-    const options=visible.map(profile=>({
-      label:profile.name.replaceAll('&','&&')+(profile.area==='steam_profiles'?' (Steam Cloud)':profile.requireArea?' (Local)':''),
-      profile,
-    }));
-    if(page>0)options.push({label:'Previous careers',page:page-1});
-    if((page+1)*perPage<profiles.length)options.push({label:'More careers',page:page+1});
-    options.push({label:'Play with shared mods only',profile:null,withoutOptional:true});
-    options.push({label:'Cancel',cancelled:true});
-    const cancelId=options.length-1;
-    const preferredIndex=visible.indexOf(preferred);
-    const {response}=await dialog.showMessageBox(window,{
-      type:'question',title:'Choose an ETS2 career',
-      message:'Which career will you use?',
-      detail:'Only optional mods enabled in that career will load. Choose the same career after ETS2 opens.',
-      buttons:options.map(option=>option.label),defaultId:preferredIndex>=0?preferredIndex:cancelId,cancelId,noLink:true,
-    });
-    const chosen=options[response]??options[cancelId];
-    if(chosen.page===undefined)return chosen;
-    page=chosen.page;
-  }
+  const careers=profiles.map(profile=>({
+    name:profile.name,
+    location:profile.area==='steam_profiles'?'Steam Cloud':profile.requireArea?'Local':null,
+  }));
+  const selection=await choose(careers,profiles.indexOf(preferred));
+  if(selection==='shared')return {profile:null,withoutOptional:true};
+  if(Number.isInteger(selection)&&profiles[selection])return {profile:profiles[selection]};
+  return {cancelled:true};
 }

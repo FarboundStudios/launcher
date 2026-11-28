@@ -1,6 +1,6 @@
 // Development only (?mock in the address): fixtures that stand in for the launcher API and the Electron bridge, so the interface can be
 // worked on and checked without the CodeIgniter API. Never reached in production (see getJSON in lib.ts).
-import type { Bridge, LauncherState, Me, News, Srv } from "./lib";
+import type { Bridge, CareerSelection, LauncherState, Me, News, Srv } from "./lib";
 
 const server = (over: Partial<Srv> & Pick<Srv, "id" | "name">): Srv => ({
   summary: null, category: "COMMUNITY", game: "ETS2", map: "ProMods", gameVersion: "1.61.1.9", minimumVersion: null, outdated: false,
@@ -45,6 +45,7 @@ export function mockBridge(): Bridge {
   };
   const listeners = new Set<(s: LauncherState) => void>();
   const push = (patch: Partial<LauncherState>) => { state = { ...state, ...patch }; listeners.forEach((l) => l(state)); return state; };
+  let answerCareer: ((choice: CareerSelection) => void) | undefined;
   return {
     state: async () => state,
     detect: async () => ({ ok: true, state }),
@@ -56,7 +57,28 @@ export function mockBridge(): Bridge {
       return { ok: true, state };
     },
     prepareServer: async (id) => ({ ok: true, state: push({ serverContent: { serverId: id, revision: null, stage: "empty" } }) }),
-    launch: async () => { push({ running: true }); return { ok: true, state }; },
+    launch: async () => {
+      if (state.config?.serverId === "eu1") {
+        const selection = await new Promise<CareerSelection>((resolve) => {
+          answerCareer = resolve;
+          push({
+            busy: true,
+            careerChoice: { token: crypto.randomUUID(), preferredIndex: 0, careers: [
+              { name: "Long Haul", location: null },
+              { name: "Community Career", location: "Steam Cloud" },
+            ] },
+          });
+        });
+        return { ok: true, state: push({ busy: false, careerChoice: null, running: selection !== null }) };
+      }
+      return { ok: true, state: push({ running: true }) };
+    },
+    respondCareer: async (token, selection) => {
+      if (state.careerChoice?.token !== token || !answerCareer) return false;
+      answerCareer(selection);
+      answerCareer = undefined;
+      return true;
+    },
     update: async () => ({ ok: true, state }),
     autoUpdate: async () => ({ ok: true, state }),
     windowControl: async () => undefined,
