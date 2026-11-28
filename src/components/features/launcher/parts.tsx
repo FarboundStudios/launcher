@@ -1,18 +1,42 @@
 import { ServerName } from "./server-name";
 import { Flag } from "./flag";
 import { Link } from "@/router";
-import { Loader2, Play, Server as ServerIcon, Signal, Users } from "lucide-react";
+import { Car, Loader2, Play, Server as ServerIcon, Shield, Signal, Users } from "lucide-react";
+import { useState } from "react";
 import { cx } from "@/components/ui/common/cx";
 import { useLauncher } from "./provider";
 import { useBase } from "./shell";
-import { gameVersion, t, type Srv } from "./lib";
+import { gameVersion, t, type ServerContentProgress, type Srv } from "./lib";
 
 /** Pieces shared by Home and Servers. */
 
+export function ServerFeatures({ collisions, traffic, className }: Pick<Srv, "collisions" | "traffic"> & { className?: string }) {
+  return (
+    <dl className={cx("flex shrink-0 items-center", className)}>
+      {([
+        { label: "Player collisions", value: collisions, Icon: Shield },
+        { label: "AI traffic", value: traffic, Icon: Car },
+      ]).map(({ label, value, Icon }) => (
+        <div key={label} className="flex items-center gap-2">
+          <Icon className="text-foreground-subtle size-4 shrink-0" aria-hidden />
+          <div>
+            <dt className="text-foreground-subtle text-xs whitespace-nowrap">{label}</dt>
+            <dd className={cx("text-sm font-medium", value === true ? "text-success" : "text-foreground-intense")}>
+              {value == null ? "Unavailable" : value ? "Enabled" : "Disabled"}
+            </dd>
+          </div>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function ServerAvatar({ server, className = "size-12" }: { server?: Pick<Srv, "avatar" | "patreon"> | null; className?: string }) {
+  const [failed, setFailed] = useState("");
+  const avatar = server?.avatar;
   const accent = server?.patreon ? "ring-2 ring-[#DE8F34]/70" : "";
-  return server?.avatar ? (
-    <img src={server.avatar} alt="" loading="lazy" className={cx("shrink-0 rounded-xl object-cover", accent, className)} />
+  return avatar && avatar !== failed ? (
+    <img src={avatar} alt="" loading="lazy" onError={() => setFailed(avatar)} className={cx("bg-background-strong shrink-0 rounded-xl object-contain", accent, className)} />
   ) : (
     <span className={cx("bg-background-strong text-foreground-subtle grid shrink-0 place-items-center rounded-xl", accent, className)}>
       <ServerIcon className="size-1/2" aria-hidden />
@@ -35,12 +59,47 @@ export function StatusDot({ tone }: { tone: "ok" | "bad" | "idle" | "busy" }) {
   );
 }
 
-/** The Play button with the reason it is disabled above it (a link to Settings, a retry, the beta programme…). */
+export function fileSize(bytes: number) {
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KiB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GiB`;
+}
+
+function FileProgress({ content }: { content: ServerContentProgress }) {
+  if (content.stage === "empty") return <span>No server files to download</span>;
+  if (content.stage === "failed") return null;
+  if (content.stage === "checking") return <span>Checking server files in your cache</span>;
+  if (content.stage === "required") return (
+    <span>{content.totalBytes > 0 ? `${fileSize(content.totalBytes)} to download` : "Update to restore files"} · {content.completedFiles} of {content.totalFiles} files ready</span>
+  );
+  if (content.stage === "ready") return (
+    <span>{content.totalFiles} server {content.totalFiles === 1 ? "file" : "files"} ready{content.totalBytes === 0 ? " from cache" : ` · ${fileSize(content.totalBytes)} updated`}</span>
+  );
+  return (
+    <div className="w-full space-y-1 text-left">
+      <progress className="block h-2 w-full accent-primary" aria-label="Server download progress" value={content.receivedBytes} max={content.totalBytes} />
+      <div className="flex justify-between gap-2 text-xs tabular-nums">
+        <span>{fileSize(content.receivedBytes)} / {fileSize(content.totalBytes)}</span>
+        <span>{content.completedFiles} / {content.totalFiles} ready</span>
+      </div>
+      {content.activity?.length ? (
+        <ul aria-label="Recent file activity" className="space-y-0.5 text-xs">
+          {content.activity.map((line, index) => <li className="truncate" key={index} title={line}>{line}</li>)}
+        </ul>
+      ) : <div className="truncate text-xs" title={content.file}>{content.file}</div>}
+    </div>
+  );
+}
+
+/** The Play button and launch status for the selected server. */
 export function PlayControls({ className }: { className?: string }) {
-  const { model, play, retry, me } = useLauncher();
+  const { model, play, retry, me, launcher, selectedId } = useLauncher();
   const base = useBase();
+  const content = launcher?.serverContent;
+  const showContent = content && content.serverId === selectedId;
+  const preparing = showContent && ["checking", "downloading", "verifying"].includes(content.stage);
   const hintTone = model.danger ? "text-error" : model.goto || model.retry ? "text-primary" : "text-foreground-muted";
-  const hint = model.hint ? (
+  const hint = model.hint && !preparing ? (
     model.goto ? (
       <Link href={`${base}/${model.goto}`} className={cx("hover:underline", hintTone)}>{model.hint}</Link>
     ) : model.retry ? (
@@ -51,7 +110,7 @@ export function PlayControls({ className }: { className?: string }) {
   ) : null;
   return (
     <div className={cx("flex w-64 shrink-0 flex-col items-end gap-2", className)}>
-      <div aria-live="polite" className="flex min-h-5 flex-col items-end gap-1 text-right text-sm leading-tight">
+      <div aria-live="polite" className="flex w-full flex-col items-end gap-1 text-right text-sm leading-tight empty:hidden">
         {hint}
         {model.beta && me && (
           <a href={me.config.betaUrl} target="_blank" rel="noopener" className="text-primary font-semibold hover:underline">
@@ -68,6 +127,7 @@ export function PlayControls({ className }: { className?: string }) {
         {model.busy ? <Loader2 className="size-6 animate-spin" aria-hidden /> : <Play className="size-6 fill-current" aria-hidden />}
         {model.label}
       </button>
+      {showContent && content.stage !== "failed" && <div className="w-full text-right text-sm text-foreground-muted"><FileProgress content={content} /></div>}
     </div>
   );
 }
@@ -83,12 +143,18 @@ export function SelectedBar() {
   const name = selected?.name ?? (selectedId && selectedId === me?.config.defaultServerId ? me.config.defaultServerName : serversFailed ? t("serversDown") : t("loading"));
   const busy = selecting || Boolean(launcher?.config?.connecting) || handshaking;
   const online = connected || (!busy && Boolean(selected?.online));
-  const label = connected ? t("online") : busy ? t("connecting") : selected ? (selected.online ? t("online") : t("offline")) : serversFailed ? t("unavailable") : t("connecting");
+  const label = connected ? (launcher?.sessionReady ? "Game connected" : "Launcher connected") : busy ? t("connecting") : selected ? (selected.online ? t("online") : t("offline")) : serversFailed ? t("unavailable") : t("connecting");
   const net = launcher?.network;
   const total = players?.count ?? selected?.playerCount;
   const max = players?.maxPlayers ?? selected?.maxPlayers;
   return (
     <div className="border-border bg-background relative z-10 flex shrink-0 flex-wrap items-end justify-between gap-4 border-t px-7 py-4">
+      {connected && net?.announcement && (
+        <div role="status" className="border-border bg-background-muted w-full rounded-xl border px-4 py-2 text-sm">
+          <strong className="mr-2 text-foreground-intense">Server announcement</strong>
+          <span className="text-foreground-muted break-words">{net.announcement}</span>
+        </div>
+      )}
       <div className="border-border-strong bg-background-muted flex h-[4.5rem] w-[26rem] max-w-full items-center gap-4 rounded-xl border px-4">
         <ServerAvatar server={selected} className="size-11" />
         <span className="min-w-0 flex-1">

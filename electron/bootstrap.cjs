@@ -15,7 +15,7 @@ function log(message) {
 }
 function fail(error) {
   log(`Failure: ${error.stack ?? error.message ?? String(error)}`);
-  dialog.showErrorBox('HeavyMP — Startup error', `The launcher could not start.\n${error.message ?? 'Unknown error'}\n\nDiagnostics: ${path.join(app.getPath('userData'), 'startup.log')}`);
+  dialog.showErrorBox('HeavyMP Launcher — Startup error', `The launcher could not start.\n${error.message ?? 'Unknown error'}\n\nDiagnostics: ${path.join(app.getPath('userData'), 'startup.log')}`);
   app.exit(1);
 }
 process.on('uncaughtException', fail);

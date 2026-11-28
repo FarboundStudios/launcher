@@ -7,46 +7,124 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
 const sharedContent=import.meta.url.includes('/app.asar/')?join(process.resourcesPath,'payload','server','shared','content.mjs'):resolve(dirname(fileURLToPath(import.meta.url)),'..','payload','server','shared','content.mjs');
 const {validMapManifest,mapRevision,mapAssetUrl}=await import(pathToFileURL(sharedContent).href);
+const {describeOptionalOrder,MAX_ADDON_ORDER_BYTES}=await import(pathToFileURL(join(dirname(sharedContent),'optional-order.mjs')).href);
+const {OPTIONAL_ALLOWLIST_HEADER}=await import(pathToFileURL(join(dirname(sharedContent),'discovery.mjs')).href);
+const {SERVER_PAGE_PATH,SERVER_PAGE_MAX_BYTES,serverPage}=await import(pathToFileURL(join(dirname(sharedContent),'server-page.mjs')).href);
 const exists=async path=>{try{await access(path);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
 async function plain(path){try{if((await lstat(path)).isSymbolicLink())throw Error('Le cache de carte contient un lien inattendu.');}catch(e){if(e.code!=='ENOENT')throw e;}}
 async function hashFile(path){const h=createHash('sha256');for await(const b of createReadStream(path))h.update(b);return h.digest('hex');}
-export function serverContentOrigin(config){return 'https://'+(config.host.includes(':')?'['+config.host+']':config.host)+':'+config.port;}
-export async function discoverMap(config,{fetch:fetcher=fetch}={}){
- const origin=serverContentOrigin(config);const response=await fetcher(origin+'/content/manifest',{redirect:'error',signal:AbortSignal.timeout(15000)});
- if(response.status===404)return null;if(!response.ok)throw Error('Could not download the server map manifest.');let bytes=0;const chunks=[];for await(const chunk of response.body){bytes+=chunk.length;if(bytes>128*1024)throw Error('Manifeste de carte trop volumineux.');chunks.push(Buffer.from(chunk));}
- const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(value.schema!==1)throw Error('Incompatible map response.');if(value.manifest===null&&value.revision===null)return null;
- const manifest=validMapManifest(value.manifest),revision=mapRevision(manifest);if(value.revision!==revision)throw Error('Incorrect map revision.');for(const f of manifest.files)f.url=mapAssetUrl(f.url,origin);
- return {manifest,revision};
+export function serverContentOrigin(config){
+ const host=config.host.includes(':')?'['+config.host+']':config.host;
+ return new URL((config.localWebsocket?'http:':'https:')+'//'+host+':'+config.port).origin;
 }
-async function downloadAsset(file,cache,{fetch:fetcher,progress}){
+export async function discoverServerPage(origin,{fetch:fetcher=fetch}={}){
+ const reply=await fetcher(new URL(SERVER_PAGE_PATH,origin),{
+  headers:{Accept:'application/json'},credentials:'omit',redirect:'error',signal:AbortSignal.timeout(6500),
+ });
+ // Older Managers authenticate unknown routes before returning a 404.
+ if(reply.status===401||reply.status===404){await reply.body?.cancel();return serverPage();}
+ if(!reply.ok||!reply.body||!/^application\/json(?:\s*;|$)/i.test(reply.headers.get('content-type')??'')){
+  await reply.body?.cancel();throw Error('The server page could not be loaded.');
+ }
+ const chunks=[];let bytes=0;
+ for await(const chunk of reply.body){
+  bytes+=chunk.byteLength;
+  if(bytes>SERVER_PAGE_MAX_BYTES)throw Error('The server page is too large.');
+  chunks.push(Buffer.from(chunk));
+ }
+ const data=JSON.parse(Buffer.concat(chunks,bytes).toString('utf8'));
+ if(data?.schema!==1)throw Error('This server page version is unsupported.');
+ return serverPage(data);
+}
+export async function discoverLaunchContent(config,{fetch:fetcher=fetch}={}){
+ const origin=serverContentOrigin(config);const response=await fetcher(origin+'/content/manifest',{headers:{[OPTIONAL_ALLOWLIST_HEADER]:'1'},redirect:'error',signal:AbortSignal.timeout(15000)});
+ if(response.status===404)return {map:null,optionalOrder:null};if(!response.ok)throw Error('Could not download the server map manifest.');let bytes=0;const chunks=[];for await(const chunk of response.body){bytes+=chunk.length;if(bytes>MAX_ADDON_ORDER_BYTES)throw Error('Manifeste de carte trop volumineux.');chunks.push(Buffer.from(chunk));}
+ const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(value.schema!==1)throw Error('Incompatible map response.');
+ let map=null,optionalOrder=null;
+ if(value.manifest!==null||value.revision!==null){
+  const manifest=validMapManifest(value.manifest),revision=mapRevision(manifest);if(value.revision!==revision)throw Error('Incorrect map revision.');for(const f of manifest.files)f.url=mapAssetUrl(f.url,origin);
+  map={manifest,revision,origin};
+ }
+ if(value.optionalOrder!==undefined){
+  optionalOrder=describeOptionalOrder(value.optionalOrder?.slots,map?.revision??null);
+  const names=new Set(map?.manifest.files.map(file=>file.name)??[]);
+  if(optionalOrder.revision!==value.optionalOrder.revision||optionalOrder.slots.some(slot=>slot.after!==null&&!names.has(slot.after)))throw Error('Invalid optional mod load order.');
+ }
+ return {map,optionalOrder};
+}
+
+export async function discoverMap(config,options){return (await discoverLaunchContent(config,options)).map;}
+async function verifiedAsset(file,cache){
+ const target=join(cache,file.sha256+'.scs');await plain(target);
+ return await exists(target)&&(await stat(target)).size===file.size&&await hashFile(target)===file.sha256;
+}
+
+async function downloadAsset(file,cache,{fetch:fetcher,progress,transferBytes,checked=false}){
  const target=join(cache,file.sha256+'.scs'),partial=target+'.part';await plain(target);await plain(partial);
- if(await exists(target)){if((await stat(target)).size===file.size&&await hashFile(target)===file.sha256)return target;await unlink(target);}
+ if(await exists(target)){if(!checked&&await verifiedAsset(file,cache))return target;await unlink(target);}
  for(let attempt=0;attempt<3;attempt++){
   let offset=await exists(partial)?(await stat(partial)).size:0;if(offset>=file.size){await unlink(partial);offset=0;}
-  let handle;try{const response=await fetcher(file.url,{redirect:'error',headers:offset?{Range:'bytes='+offset+'-'}:{},signal:AbortSignal.timeout(30*60*1000)});
+  const transfer=new AbortController();
+  const idle=setTimeout(()=>transfer.abort(Error('Resource download stopped responding.')),90000);
+  let handle;try{const response=await fetcher(file.url,{redirect:'error',headers:offset?{Range:'bytes='+offset+'-'}:{},signal:transfer.signal});
+   idle.refresh();
    if(!response.ok)throw Error('Map download refused ('+response.status+').');if(response.status===206){const range=response.headers.get('content-range');if(range!=='bytes '+offset+'-'+(file.size-1)+'/'+file.size)throw Error('Invalid resumed download response.');}else if(response.status===200)offset=0;else throw Error('Invalid map response.');
-   handle=await open(partial,offset?'a':'w');let received=offset,last=0;for await(const chunk of response.body){received+=chunk.length;if(received>file.size)throw Error('Map file exceeds its expected size.');await handle.writeFile(chunk);if(Date.now()-last>=250){last=Date.now();progress('Downloading resources... ['+Math.floor(received/file.size*100)+'%]');}}
-   await handle.close();handle=null;if(received!==file.size)throw Error('Incomplete map download.');if(await hashFile(partial)!==file.sha256){await unlink(partial);throw Error('Map checksum mismatch.');}
+   handle=await open(partial,offset?'a':'w');let received=offset,last=Date.now();transferBytes?.(received);
+   for await(const chunk of response.body){
+    idle.refresh();received+=chunk.length;if(received>file.size)throw Error('Map file exceeds its expected size.');await handle.writeFile(chunk);
+    if(Date.now()-last>=250){last=Date.now();transferBytes?.(received);progress('Downloading resources... ['+Math.floor(received/file.size*100)+'%]');}
+   }
+   clearTimeout(idle);
+   await handle.close();handle=null;if(received!==file.size)throw Error('Incomplete map download.');transferBytes?.(received,'verifying');
+   if(await hashFile(partial)!==file.sha256){await unlink(partial);throw Error('Map checksum mismatch.');}
    await rename(partial,target);return target;
   }catch(error){await handle?.close();if(attempt===2)throw error;}
+  finally{clearTimeout(idle);transfer.abort();}
  }throw Error('Download failed.');
 }
 // Storage-only entry point for the separate content manager. Unlike prepareMap,
 // this never installs into Documents/mod and never activates a profile's mods.
-export async function prepareContentObjects(plan,{directory,gameRoot,fetch:fetcher=fetch,progress=()=>{}}){
- if(!plan)return null;
+export async function prepareContentObjects(plan,{directory,gameRoot,fetch:fetcher=fetch,progress=()=>{},onContentProgress=()=>{},download=true,removed=[]}){
+ if(!plan){onContentProgress({stage:'empty'});return null;}
  const manifest=validMapManifest(plan.manifest);
  if(mapRevision(manifest)!==plan.revision)throw Error('Invalid map revision.');
  for(const dlc of manifest.requiredDlcs)if(!await exists(join(gameRoot,dlc+'.scs')))throw Error('DLC requis pour cette carte : '+dlc);
  const root=resolve(directory);await mkdir(root,{recursive:true});await plain(root);
  const content=join(root,'content');await plain(content);await mkdir(content,{recursive:true});
  const objects=join(content,'objects');await plain(objects);await mkdir(objects,{recursive:true});
- const files=[];
+ const files=[],missing=new Map(),checked=new Set();
+ const totalFiles=manifest.files.length;
+ let completedFiles=0,receivedBytes=0,totalBytes=0;
  for(const file of manifest.files){
-  const url=mapAssetUrl(file.url);progress('Verifying content '+file.name+'…');
-  const path=await downloadAsset({...file,url},objects,{fetch:fetcher,progress});
+  const url=mapAssetUrl(file.url,plan.origin);
+  onContentProgress({stage:'checking',file:file.name,totalFiles});
+  const path=join(objects,file.sha256+'.scs');
   files.push({name:file.name,size:file.size,sha256:file.sha256,path});
+  if(checked.has(file.sha256)){
+   if(missing.has(file.sha256))missing.get(file.sha256).references++;
+   else completedFiles++;
+   continue;
+  }
+  checked.add(file.sha256);
+  if(await verifiedAsset(file,objects))completedFiles++;
+  else{missing.set(file.sha256,{...file,url,references:1});totalBytes+=file.size;}
  }
+ if(!download){
+  const excluded=new Set(removed);
+  completedFiles-=files.filter(file=>excluded.has(file.sha256)&&!missing.has(file.sha256)).length;
+ }
+ const cachedFiles=completedFiles;
+ if(!download&&completedFiles!==totalFiles){
+  onContentProgress({stage:'required',totalFiles,completedFiles,cachedFiles,receivedBytes,totalBytes});
+  return null;
+ }
+ for(const file of missing.values()){
+  const report=(bytes=0,stage='downloading')=>onContentProgress({stage,file:file.name,totalFiles,completedFiles,cachedFiles,receivedBytes:receivedBytes+bytes,totalBytes});
+  report();
+  await downloadAsset(file,objects,{fetch:fetcher,progress,transferBytes:report,checked:true});
+  completedFiles+=file.references;receivedBytes+=file.size;
+ }
+ onContentProgress({stage:'ready',totalFiles,completedFiles:totalFiles,cachedFiles:missing.size?cachedFiles:totalFiles,receivedBytes,totalBytes});
  return {root:content,revision:plan.revision,id:manifest.id,version:manifest.version,gameVersion:manifest.gameVersion,module:manifest.module,requiredDlcs:manifest.requiredDlcs,files};
 }
 export function validateContentCatalogIdentity(catalog){
@@ -84,7 +162,7 @@ export async function prepareMap(plan,{directory,serverId,documents,gameRoot,fet
  for(const dlc of manifest.requiredDlcs)if(!await exists(join(gameRoot,dlc+'.scs')))throw Error('DLC requis pour cette carte : '+dlc);
  const root=resolve(directory),cache=join(root,'map-cache'),home=join(resolve(documents),'Euro Truck Simulator 2');
  await mkdir(root,{recursive:true});await plain(cache);await mkdir(cache,{recursive:true});await mkdir(home,{recursive:true});
- const files=[];for(const f of manifest.files){f.url=mapAssetUrl(f.url);progress('Verifying map '+f.name+'…');files.push({file:f,path:await downloadAsset(f,cache,{fetch:fetcher,progress})});}
+ const files=[];for(const f of manifest.files){f.url=mapAssetUrl(f.url,plan.origin);progress('Verifying map '+f.name+'…');files.push({file:f,path:await downloadAsset(f,cache,{fetch:fetcher,progress})});}
  const mod=join(home,'mod');await plain(mod);await mkdir(mod,{recursive:true});
  const wanted=new Map(files.map(({file,path},i)=>['heavymp_'+serverId+'_'+String(i).padStart(3,'0')+'_'+file.name,{file,path}]));
  const ownership=join(root,'official-map-files.json');let owned={};if(await exists(ownership))owned=JSON.parse(await readFile(ownership,'utf8'));

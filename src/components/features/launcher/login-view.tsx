@@ -39,8 +39,9 @@ export function LoginView({ onSignedIn }: { onSignedIn: () => void }) {
       )}
       <div className="relative z-10 grid h-full place-items-center p-6">
         <div className="border-border-strong bg-background-muted/85 w-[min(26rem,92vw)] rounded-3xl border p-8 shadow-2xl backdrop-blur-xl">
-          <img src={asset("logo.webp")} alt="HeavyMP" className="mx-auto h-10 w-auto" />
+          <p className="hm-title text-center text-3xl">HeavyMP</p>
           <h1 className="hm-title mt-6 text-center text-3xl">Sign in</h1>
+          <p className="text-foreground-muted text-center text-xs">Built with HeavyMP - https://heavymp.com</p>
           <p className="text-foreground-muted mt-1 text-center text-sm">Sign in with Steam, then choose the server you want to play on.</p>
 
           {error && (

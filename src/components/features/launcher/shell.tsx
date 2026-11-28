@@ -46,8 +46,8 @@ function TopBar() {
 
   return (
     <header className="hm-drag border-border bg-background relative z-30 flex h-[4.5rem] shrink-0 items-center border-b px-7">
-      <Link href={base || "/"} className="hm-nodrag flex items-center gap-3" aria-label="HeavyMP">
-        <img src={asset("logo.webp")} alt="HeavyMP" className="h-8 w-auto" />
+      <Link href={base || "/"} className="hm-nodrag flex items-center gap-3" aria-label="HeavyMP Launcher">
+        <span className="hm-title text-2xl">HeavyMP</span>
         {phase && phase !== "release" && (
           <span className="border-primary/60 text-primary rounded-md border px-1.5 py-0.5 text-[0.6rem] font-bold tracking-[0.18em] uppercase">
             {phase === "private_beta" ? "Closed beta" : "Beta"}
@@ -57,7 +57,7 @@ function TopBar() {
 
       <nav aria-label="Main navigation" className="hm-nodrag absolute left-1/2 flex h-full -translate-x-1/2 items-stretch gap-10">
         {NAV.map(({ href, label }) => {
-          const active = href === "" ? here === "" || here === "/" : here.startsWith(href);
+          const active = href === "" ? here === "" || here === "/" || here.startsWith("/server/") : here.startsWith(href);
           return (
             <Link
               key={label}
@@ -235,7 +235,7 @@ function Blocker() {
   return (
     <div role="alertdialog" aria-modal="true" aria-labelledby="blocker-title" className="bg-background/95 absolute inset-0 z-[60] grid place-items-center p-6 backdrop-blur-md">
       <div className="border-border bg-background-muted w-[min(30rem,100%)] rounded-3xl border p-8 text-center">
-        <img src={asset("logo.webp")} alt="HeavyMP" className="mx-auto h-auto w-3/4" />
+        <p className="hm-title text-3xl">HeavyMP</p>
         <h2 id="blocker-title" className="hm-title mt-5 text-2xl">{t("blockUpdateTitle")}</h2>
         <p className="text-foreground-muted mt-2 text-sm">{t("blockUpdateText", required.minVersion || "—")}</p>
         {progress !== null && (

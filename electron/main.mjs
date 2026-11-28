@@ -1,21 +1,23 @@
 import {serverTrafficPolicy,standaloneTrafficPolicy} from './traffic-launch.mjs';
 import {watchMapSession} from './map-session.mjs';
 import {hasMapCareer} from './profile-mods.mjs';
-import {discoverMap,serverContentOrigin,launchMapSteam,restoreProfileMods,retireLegacyMapFiles} from './content.mjs';
-import {stageServerContent} from './content-manager.mjs';
+import {discoverMap,discoverLaunchContent,serverContentOrigin,launchMapSteam,restoreProfileMods} from './content.mjs';
+import {listServerCache,removeServerCacheFile,serverCacheFile,serverCacheFolder,stageServerContent} from './content-manager.mjs';
+import {cacheBase,cacheFolderLabel,moveServerCache} from './cache-location.mjs';
 import {prepareContentSession} from './content-session.mjs';
+import {chooseOptionalProfile,resolveOptionalMods} from './optional-mods.mjs';
 import { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } from 'electron';
 import { readFile, writeFile, mkdir, access, appendFile } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { NATIVE_GAME_VERSION, detectGames, inspectGame, versionCompatibility, installPlugin, configureServerTraffic, setDeveloperMode, windowsInventory } from './game.mjs';
+import { NATIVE_GAME_VERSION, detectGameHome, detectGames, inspectGame, versionCompatibility, installPlugin, configureServerTraffic, setDeveloperMode, verifyCustomHomeBridge, verifyMultiplayerProcess, windowsInventory } from './game.mjs';
 import {launchSession,verifyLaunchAssets,gameProcesses} from './session.mjs';
 import {createLaunchDiagnostics} from './launch-diagnostics.mjs';
-import { createNetworkClient,reconcileLaunchNetwork } from './network-process.mjs';
+import { createNetworkClient,reconcileLaunchNetwork,waitForServerAdmission } from './network-process.mjs';
 import { playBlock, updateBlock, canUseDeveloperMode } from './account-sync.mjs';
 import { PROTOCOL, createTrust, parseDeepLink, scrubAddress } from './config.mjs';
 import { loadSettings, saveSettings, normalizeServerAddress } from './settings.mjs';
-import { directId, probeServers } from './servers.mjs';
+import { connectionAddress, directId, loadServerPage, probeServers } from './servers.mjs';
 import { startSteamLogin, verifySteamAssertion, fetchSteamProfile } from './steam-login.mjs';
 import { createStore } from './store.mjs';
 
@@ -35,20 +37,27 @@ const { cleanName, port } = await import(pathToFileURL(join(payloadRoot, 'server
 const { canonicalRoom } = await import(pathToFileURL(join(payloadRoot, 'server', 'shared', 'branding.mjs')).href);
 const { describeRefusal } = await import(pathToFileURL(join(payloadRoot, 'server', 'shared', 'refusals.mjs')).href);
 // API de découverte publique du serveur type (nom, état, version du jeu, joueurs, salon, carte), fournie avec le serveur.
-const { discoverCommunityServer } = await import(pathToFileURL(join(payloadRoot, 'launcher', 'server-discovery.mjs')).href);
-let profileCleanup=null,restoringProfiles=null;
+const { discoverCommunityServer, fetchCommunityLogo } = await import(pathToFileURL(join(payloadRoot, 'launcher', 'server-discovery.mjs')).href);
+let restoringProfiles=null;
 async function restoreStoppedProfiles(){
  if(!userDirectory)return;
  if(restoringProfiles)return restoringProfiles;
  restoringProfiles=(async()=>{
   const inventory=await windowsInventory();if(inventory.running)return;
-  await restoreProfileMods({directory:userDirectory,documents:inventory.documents});profileCleanup=null;
+  await restoreProfileMods({directory:userDirectory,documents:inventory.documents});
  })().finally(()=>{restoringProfiles=null;});
  return restoringProfiles;
 }
 let mapWatch;
 function stopMapWatch(){mapWatch?.stop();mapWatch=null;}
 let updater = null, window, game = null, config = null, serverId = null, client = null, busy = false, running = false;
+let serverContent = null, sessionReady = false;
+function resetGameSession() {
+  stopMapWatch();
+  sessionReady = false;
+  if (config) config.mapReady = false;
+  client?.setMapReady(false);
+}
 // Compte (api/sync : bannissement, Steam, grade, permissions en jeu), mise à jour exigée par le site, ticket de la 1re connexion, dernière synchronisation.
 let account = null, updateRequired = null, firstTicket = null;
 let phase = 'Looking for ETS2…', error = '', lastStatus = null, preferences = {}, userDirectory, selecting = Promise.resolve();
@@ -56,8 +65,14 @@ let phase = 'Looking for ETS2…', error = '', lastStatus = null, preferences = 
 // et les messages d'erreur sont nettoyés de toute adresse (nom d'hôte, IP) avant d'être transmis.
 const scrub = text => scrubAddress(text, config?.host);
 const publicConfig = () => ({ name: config?.name ?? null, room: config?.room ?? 'HeavyMP', mapModule:config?.mapModule??'europe', serverId, ready: Boolean(config) });
-const state = () => ({ launcher: { version: launcherVersion }, update: updater?.status() ?? null, account, updateRequired, game, running, busy, phase, error: scrub(error), config: publicConfig(), network: lastStatus ? {
+function checkSavedServer(id){
+ const server=settings.extraServers.find(server=>directId(server.address)===id);
+ if(!server)throw Error('This server is not in your list.');
+ return server;
+}
+const state = () => ({ launcher: { version: launcherVersion }, update: updater?.status() ?? null, account, updateRequired, game, running, busy, phase, sessionReady, serverContent, error: scrub(error), config: publicConfig(), network: lastStatus ? {
   connected: lastStatus.connected, mapReady:lastStatus.mapReady??null, telemetry: lastStatus.telemetry, pingMs: lastStatus.pingMs, diagnostics:lastStatus.network??null,
+  announcement: lastStatus.connected ? lastStatus.chat?.findLast(message=>message.system===true&&/^\[(?:Announcement|Annonce)\] /.test(message.text))?.text.replace(/^\[(?:Announcement|Annonce)\] /,'') : null,
   players: lastStatus.playerCount??lastStatus.players.length, error: scrub(lastStatus.error), renderer: lastStatus.renderer, appearance: lastStatus.appearance, trailerAppearance:lastStatus.trailerAppearance,
   world:lastStatus.world,worldCompatible:lastStatus.worldCompatible,hornCompatible:lastStatus.hornCompatible
 } : null });
@@ -68,11 +83,37 @@ function validateConfig(value) {
   if (typeof value.host !== 'string' || !/^(?=.{1,253}$)[a-z0-9:.\-]+$/i.test(value.host)) throw new Error('Server unavailable.');
   if (!/^[A-Za-z0-9_-]{1,32}$/.test(value.room ?? 'HeavyMP')) throw new Error('Server unavailable.');
   return { name: cleanName(value.name), host: value.host, port: port(value.port, 443), room: canonicalRoom(value.room),
-    telemetryPort: 34061, monitorPort: 34062, vehiclePort: 34063, plaintext: false };
+    telemetryPort: 34061, monitorPort: 34062, vehiclePort: 34063, localWebsocket: value.localWebsocket === true };
 }
 async function savePreferences() { await writeFile(join(userDirectory, 'preferences.json'), JSON.stringify(preferences, null, 2)); }
 // Découverte d'un serveur par son adresse : lue directement, sans identifiant.
 const discover = address => discoverCommunityServer(address, { fetch: (url, options) => net.fetch(url, options) });
+const contentFetch = {fetch:(url,options)=>net.fetch(url,options)};
+async function serverLaunchContent(policy) {
+  const content=await discoverLaunchContent(config,contentFetch);
+  if(policy.map && (content.map?.revision??null)!==policy.map.revision){
+    throw Error('The server changed its published files. Check server files again.');
+  }
+  return content;
+}
+function reportServerContent(progress, revision) {
+  const previous=serverContent?.serverId===serverId&&serverContent.revision===revision?serverContent:null;
+  const activity=[...(previous?.activity??[])];
+  if(progress.file&&(previous?.stage!==progress.stage||previous?.file!==progress.file)){
+    const verb={checking:'Checking',downloading:'Downloading',verifying:'Verifying'}[progress.stage];
+    if(verb)activity.push(verb+' '+progress.file);
+  }
+  serverContent={serverId,revision,...progress,activity:activity.slice(-3)};
+  publish();
+}
+async function checkServerFiles(map, download) {
+  const revision=map?.revision??null;
+  if(map&&!game)throw Error('Choose the ETS2 folder before checking server files.');
+  return stageServerContent(map,{
+    directory:await cacheBase(userDirectory),serverId,gameRoot:game?.root,...contentFetch,download,
+    onContentProgress:progress=>reportServerContent(progress,revision)
+  });
+}
 // Paramètres de connexion : le joueur se connecte en « invité » avec le nom de son profil Steam et son identité locale (client/identity.mjs).
 // Il n'y a ni ticket ni API : le serveur type accepte les invités (connection.auth === "guest").
 async function fetchConnection(id) {
@@ -82,9 +123,7 @@ async function fetchConnection(id) {
   if (!entry) throw new Error('This server is not in your list.');
   const server = await discover(entry.address);
   if (!server.online) throw new Error(`This server is ${server.status}.`);
-  const url = new URL(server.origin);
-  if (url.protocol !== 'https:') throw new Error('Only HTTPS servers can be joined: a local HTTP server can only be monitored.');
-  return { config: validateConfig({ name: identity.name, host: url.hostname, port: url.port ? Number(url.port) : 443, room: server.room }), address: entry.address };
+  return { config: validateConfig({ name: identity.name, ...connectionAddress(server.origin), room: server.room }), address: entry.address };
 }
 
 // Compte : l'identité est celle que Steam a confirmée au launcher ; les bannissements éventuels sont appliqués par le serveur de jeu.
@@ -99,20 +138,22 @@ function syncAccount() { account = localAccount(account?.ban ?? null); return Pr
 // Change de serveur : le site fournit les paramètres, puis le service réseau se reconnecte. Appels sérialisés.
 function useServer(id, interactive = true) {
   const run = async () => {
-    if (id === serverId && client) return;
+    if (id === serverId && client?.status?.connected) return;
+    const retrySameServer=id===serverId&&Boolean(client);
     // En parallèle : ETS2 est-il fermé ? (PowerShell) et ticket + paramètres du site : la connexion au serveur ne perd pas de temps.
     const [inventory, fetched] = await Promise.all([windowsInventory(), fetchConnection(id, interactive)]);
     if(inventory.running)throw Error('Close ETS2 before switching servers.');
     const next = fetched.config;
-    serverAddress = fetched.address;
-    const map=await discoverMap(next,{fetch:(url,options)=>net.fetch(url,options)});next.mapRevision=map?.revision??null;next.mapModule=map?.manifest.module??'europe';next.mapReady=!map;
-    stopMapWatch();
+    next.ets2Home = join(inventory.documents,'Euro Truck Simulator 2');
+    const map=await discoverMap(next,{fetch:(url,options)=>net.fetch(url,options)});next.mapRevision=map?.revision??null;next.mapModule=map?.manifest.module??'europe';next.mapReady=false;
+    resetGameSession();
+    serverContent = null;
     if (client) { const previous=client;client=null;lastStatus=null;await previous.close(); }
-    config = next; serverId = id;
+    config = next; serverId = id; serverAddress = fetched.address;
     await refreshRequirements();
     phase = game ? (game.compatible ? 'ETS2 detected · ready to launch' : incompatiblePhase()) : 'ETS2 not found · choose its folder';
     publish();
-    await connect();
+    await connect(retrySameServer);
   };
   const task = selecting.then(run, run);
   selecting = task.catch(() => {});
@@ -128,10 +169,10 @@ async function checkNetworkFiles() {
     catch { throw new Error(`The network service cannot start: missing file (${file}). Reinstall the launcher.`); }
   }
 }
-async function connect() {
+async function connect(retryPreviousAdmission=false) {
   if (!config || client) return;
   await checkNetworkFiles();
-  client = await createNetworkClient({...config,identityDirectory:userDirectory,useTicket:false}, {
+  client = await createNetworkClient({...config,identityDirectory:userDirectory,useTicket:false,retryPreviousAdmission}, {
     executable: join(bundledRoot, 'runtime', 'node.exe'),
     worker: join(payloadRoot, 'launcher', 'network-worker.mjs'),
     logFile: join(userDirectory, 'network-service.log') // diagnostic : écrit seulement si le service ne démarre pas
@@ -189,13 +230,15 @@ async function action(event, callback) {
   if (mustUpdate) return { ok: false, error: scrub(mustUpdate) };
   if (busy) return { ok: false, error: 'Another action is already in progress.' };
   busy = true; error = ''; publish();
-  try { const result = await callback(); return { ok: true, state: state(), ...result }; }
+  let result;
+  try { result = await callback(); }
   catch (exception) { if(exception.code==='session_expired')return {ok:false,error:exception.message};
     error = exception.code === 'EADDRINUSE'
     ? 'Another multiplayer client is already using the local ports. Close the old client or the demo and try again.'
     : exception.code === 'EACCES' || exception.code === 'EPERM'
       ? 'Access to the game folder was denied. Check this folder’s permissions and try again.' : exception.message; return { ok: false, error: scrub(error) }; }
   finally { await restoreStoppedProfiles().catch(e=>{error=error?error+' · '+e.message:e.message;});busy=false;publish(); }
+  return { ok: true, ...result, state: state() };
 }
 
 // heavymp://auth?code=… : retour du navigateur par défaut après la connexion Steam/Discord (comme Discord).
@@ -203,7 +246,6 @@ async function action(event, callback) {
 // Le lien heavymp:// est global à la session Windows : en développement on ne l'enregistre jamais (il écraserait celui d'un launcher installé),
 // sauf demande explicite (LAUNCHER_REGISTER_PROTOCOL=1). Une version installée l'enregistre : un seul launcher à la fois doit le gérer.
 if (process.defaultApp) { if (process.env.LAUNCHER_REGISTER_PROTOCOL === '1') app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [resolve(process.argv[1])]); }
-else app.setAsDefaultProtocolClient(PROTOCOL);
 const linkFrom = argv => argv.find(value => typeof value === 'string' && value.startsWith(`${PROTOCOL}://`));
 let openLink = link => { pendingLink = link; }, pendingLink = linkFrom(process.argv);
 
@@ -223,7 +265,7 @@ else {
   // Fenêtre sans cadre : la barre de titre et les boutons réduire/agrandir/fermer sont dessinés par l'interface.
   // Outils de développement désactivés dans la version packagée.
   window = new BrowserWindow({ width: 1180, height: 780, minWidth: 940, minHeight: 700, frame: false,
-    title: 'HeavyMP — Launcher', backgroundColor: '#090a0f', show: false, icon: join(sourceDirectory, '..', 'build', 'icon.png'),
+    title: 'HeavyMP Launcher', backgroundColor: '#090a0f', show: false,
     webPreferences: { preload: join(sourceDirectory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: !app.isPackaged } });
   secureWindow(window, trust.allowNavigation, true);
   settings = await loadSettings(userDirectory);
@@ -261,7 +303,7 @@ else {
   });
   ipcMain.handle('launcher:signOut', async event => {
     if (!trusted(event)) throw new Error('Action not allowed.');
-    loginTask?.cancel(); await identityStore.clear(); firstTicket = null; config = null; serverId = null; serverAddress = null; stopMapWatch(); await dropConnection();
+    loginTask?.cancel(); await identityStore.clear(); firstTicket = null; resetGameSession(); config = null; serverId = null; serverAddress = null; serverContent = null; await dropConnection();
     account = localAccount(); publish();
     return { ok: true };
   });
@@ -308,8 +350,83 @@ else {
   });
   ipcMain.handle('launcher:directServers', async event => {
     if (!trusted(event)) throw new Error('Action not allowed.');
-    return probeServers(settings.extraServers, discover);
+    const rows=await probeServers(settings.extraServers,discover,server=>fetchCommunityLogo(server,contentFetch),contentFetch);
+    const directory=await cacheBase(userDirectory).catch(()=>null);
+    return Promise.all(rows.map(async row=>{
+      const cache=directory&&await listServerCache(directory,row.id).catch(()=>null);
+      return {...row,hasCache:Boolean(cache),cachedFileCount:cache?.files.filter(file=>file.cached).length??0,cachedRevision:cache?.files.every(file=>file.cached)?cache.revision:null};
+    }));
   });
+  ipcMain.handle('launcher:serverPage', async(event,id)=>{
+    if(!trusted(event))throw Error('Action not allowed.');
+    const {address}=checkSavedServer(id);
+    return loadServerPage(address,discover,contentFetch);
+  });
+  ipcMain.handle('launcher:cache:location',async event=>{
+    if(!trusted(event))throw Error('Action not allowed.');
+    return cacheFolderLabel(userDirectory);
+  });
+  ipcMain.handle('launcher:cache:choose',event=>action(event,async()=>{
+    if((await windowsInventory()).running)throw Error('Close ETS2 before moving server files.');
+    const picked=await dialog.showOpenDialog(window,{title:'Choose a location for all server cache files',properties:['openDirectory']});
+    if(picked.canceled)return {};
+    const target=join(picked.filePaths[0],'HeavyMP Server Cache');
+    const {response}=await dialog.showMessageBox(window,{type:'question',title:'Move server cache',message:'Move all downloaded server files?',
+      detail:`The new cache folder will be ${target}.`,buttons:['Cancel','Move files'],defaultId:0,cancelId:0});
+    if(response!==1)return {};
+    if((await windowsInventory()).running)throw Error('Close ETS2 before moving server files.');
+    phase='Moving server cache…';publish();
+    const result=await moveServerCache(userDirectory,picked.filePaths[0],{progress(copied,total){
+      phase=total?`Moving server cache… ${Math.floor(copied/total*100)}%`:'Creating server cache folder…';publish();
+    }});
+    phase=game?.compatible?'ETS2 detected · ready to launch':'Server cache moved';
+    if(result.oldCopy)error='Cache moved. The old copy could not be removed from '+result.oldCopy+'.';
+    return {cachePath:result.path};
+  }));
+  ipcMain.handle('launcher:cache:list',async(event,id)=>{
+    if(!trusted(event))throw Error('Action not allowed.');
+    checkSavedServer(id);
+    return (await listServerCache(await cacheBase(userDirectory),id))?.files??[];
+  });
+  ipcMain.handle('launcher:cache:open',async(event,id,digest)=>{
+    if(!trusted(event))throw Error('Action not allowed.');
+    checkSavedServer(id);
+    const directory=await cacheBase(userDirectory);
+    if(digest!==undefined){
+      const file=await serverCacheFile(directory,id,digest);
+      if(!file)throw Error('This file is missing from the cache.');
+      shell.showItemInFolder(file);
+    }else{
+      const message=await shell.openPath(await serverCacheFolder(directory,id));
+      if(message)throw Error('Could not open this server’s cache folder.');
+    }
+    return {ok:true};
+  });
+  ipcMain.handle('launcher:cache:remove',(event,id,digest)=>action(event,async()=>{
+    checkSavedServer(id);
+    if((await windowsInventory()).running)throw Error('Close ETS2 before removing cached files.');
+    const directory=await cacheBase(userDirectory);
+    const cache=await listServerCache(directory,id);
+    const files=cache?.files.filter(item=>item.cached&&(digest===undefined||item.sha256===digest))??[];
+    if(!files.length)throw Error('There are no matching downloaded files in this server cache.');
+    const all=digest===undefined;
+    const {response}=await dialog.showMessageBox(window,{
+      type:'question',title:all?'Uninstall cached files':'Remove cached file',message:all?'Uninstall all downloaded files for this server?':'Remove '+files[0].name+' from this server’s cache?',
+      detail:'HeavyMP will restore required files when you update this server.',buttons:['Cancel',all?'Uninstall':'Remove'],defaultId:0,cancelId:0
+    });
+    if(response!==1)return {};
+    if((await windowsInventory()).running)throw Error('ETS2 started while the confirmation was open. Try again after closing it.');
+    for(const file of files)await removeServerCacheFile(directory,id,file.sha256);
+    if(id===serverId){
+      const updated=await listServerCache(directory,id);
+      const missing=new Map(updated.files.filter(row=>!row.available).map(row=>[row.sha256,row.size]));
+      const cachedFiles=updated.files.filter(row=>row.cached).length;
+      reportServerContent({stage:'required',totalFiles:updated.files.length,
+        completedFiles:cachedFiles,cachedFiles,receivedBytes:0,
+        totalBytes:[...missing.values()].reduce((total,size)=>total+size,0)},updated.revision);
+    }
+    return {};
+  }));
   ipcMain.handle('launcher:window', (event, command) => {
     if (!trusted(event)) throw new Error('Action not allowed.');
     if (command === 'minimize') window.minimize();
@@ -334,6 +451,27 @@ else {
     const blocked = playBlock(account, describeRefusal);if (blocked) throw new Error(blocked);
     await useServer(id, interactive !== false);return {};
   }));
+  ipcMain.handle('launcher:prepareServer', (event,id,download) => action(event,async()=>{
+    if(id!==serverId||!config)throw Error('Choose a server before checking its files.');
+    if(running)throw Error('Close ETS2 before updating server files.');
+    reportServerContent({stage:'checking'},null);
+    try{
+      const policy=await discover(serverAddress);
+      if(!policy.online)throw Error('This server is '+policy.status+'.');
+      const {map,optionalOrder}=await serverLaunchContent(policy);
+      await checkServerFiles(map,download===true);
+      const needsNewAdmission=config.mapRevision!==(map?.revision??null)||config.optionalModsActive&&config.optionalOrderRevision!==(optionalOrder?.revision??null);
+      if(needsNewAdmission){
+        resetGameSession();
+        await dropConnection();
+        Object.assign(config,{mapRevision:map?.revision??null,mapModule:map?.manifest.module??'europe',optionalModsActive:false,optionalOrderRevision:null});
+        await connect(true);
+      }
+    }catch(error){
+      reportServerContent({stage:'failed'},serverContent?.revision??null);
+      throw error;
+    }
+  }));
   ipcMain.handle('launcher:launch', event => action(event, async () => {
     const trace=createLaunchDiagnostics(userDirectory,{onError:()=>console.warn('Launcher: launch diagnostics could not be saved.')});
     let launchReady=false;
@@ -344,26 +482,60 @@ else {
     if (mustUpdate) throw new Error(mustUpdate);
     if (!game) throw new Error('Choose the ETS2 folder before launching the game.');
     if (!config) throw new Error('Choose a server before launching the game.');
-    await verifyLaunchAssets(join(payloadRoot,'native','build','heavymp-ui.dll'));
+    resetGameSession();
+    const ui=join(payloadRoot,'native','build','heavymp-ui.dll');
+    const plugin=join(payloadRoot, 'native', 'build', 'heavymp-telemetry.dll');
+    await verifyLaunchAssets(ui);
     await trace.step('requirements',()=>refreshRequirements());
     game = await trace.step('game.inspect',()=>inspectGame(game.root, required.ets2));
-    phase = 'Installing the HeavyMP plugin…'; publish();
-    await trace.step('plugin.install',()=>installPlugin(game, join(payloadRoot, 'native', 'build', 'heavymp-telemetry.dll'), join(userDirectory, 'plugin-backups'),
-      windowsInventory, join(payloadRoot, 'native', 'heavymp-render.ini')));
-    await trace.plugins(game.root);
     const inventory = await windowsInventory();
     if (inventory.running) throw new Error('ETS2 has just started. Close it before preparing the multiplayer launch.');
+    const policy=await discover(serverAddress);
+    if(!policy.online)throw Error('This server is '+policy.status+'.');
+    const fetchOptions=contentFetch;
     phase = 'Checking server content…';publish();
-    const map=await trace.step('content.discover',()=>discoverMap(config,{fetch:(url,options)=>net.fetch(url,options)}));
+    reportServerContent({stage:'checking'},null);
+    const {map,optionalOrder}=await trace.step('content.discover',()=>serverLaunchContent(policy));
+    const preparedMap=await trace.step('content.stage',()=>checkServerFiles(map,false));
+    if(map&&!preparedMap)throw Error('Server files need an update. Download them before playing.');
+    const gameHome=await trace.step('game.home',()=>detectGameHome(inventory,identityStore.identity()?.steamId,game));
+    if(gameHome.blocked)throw Error('Steam launch option '+gameHome.blocked+' conflicts with HeavyMP. Check ETS2 → Properties → General → Launch Options.');
+    const cacheDirectory=await cacheBase(userDirectory);
+    if(gameHome.customHome||cacheDirectory!==userDirectory)await trace.step('game.content-bridge',()=>verifyCustomHomeBridge(plugin,{relocatedCache:cacheDirectory!==userDirectory}));
+    phase = 'Installing the HeavyMP plugin…'; publish();
+    await trace.step('plugin.install',()=>installPlugin(game,plugin,join(userDirectory,'plugin-backups'),
+      windowsInventory,join(payloadRoot,'native','heavymp-render.ini')));
+    await trace.plugins(game.root);
     await restoreStoppedProfiles();
-    const preparedMap=await trace.step('content.stage',()=>stageServerContent(map,{directory:userDirectory,serverId,gameRoot:game.root,fetch:(url,options)=>net.fetch(url,options),progress:value=>{phase=value;publish();}}));
+    let optionalGroups=[],skippedOptional=[],optionalProfileFound=true,optionalProfile=null;
+    if(policy.allowOptionalMods&&optionalOrder?.slots.length){
+      const progress=value=>{phase=value;publish();};
+      const choice=await chooseOptionalProfile({dialog,window,home:gameHome.path});
+      if(choice.cancelled){phase='Launch cancelled';return {launched:false};}
+      if(choice.profile){
+        const result=await trace.step('content.optional',()=>resolveOptionalMods({
+          slots:optionalOrder.slots,inventory,game,gameHome:gameHome.path,directory:cacheDirectory,progress,
+          profileKey:choice.profile.key,maxPackages:256-(map?.manifest.files.length??0)
+        }));
+        optionalGroups=result.groups;
+        skippedOptional=result.skipped;
+        optionalProfileFound=result.profileFound;
+        optionalProfile=choice.profile;
+      }else optionalProfileFound=choice.withoutOptional===true;
+      if(!optionalProfileFound)trace.mark('content.optional.profile_unavailable');
+      if(skippedOptional.length)trace.mark('content.optional.skipped',{mods:skippedOptional});
+    }
     const module=map?.manifest.module??'europe',standalone=module!=='europe';
-    const starterCareer=standalone&&await hasMapCareer(inventory.documents,module,{requireSave:true})===false;
-    const contentSession=await trace.step('content.session',()=>prepareContentSession(preparedMap,{directory:userDirectory,executable:game.executable,starterCareer}));
+    const gameDataParent=dirname(gameHome.path);
+    const starterCareer=standalone&&await hasMapCareer(gameDataParent,module,{requireSave:true})===false;
+    if(optionalGroups.length){
+      if(!(await discover(serverAddress)).allowOptionalMods)throw Error('This server disabled optional mods. Play again without them.');
+      const latestOrder=(await discoverLaunchContent(config,fetchOptions)).optionalOrder;
+      if(latestOrder?.revision!==optionalOrder?.revision)throw Error('The server changed its load order. Press Play again for the new order.');
+    }
+    const contentSession=await trace.step('content.session',()=>prepareContentSession(preparedMap,{directory:userDirectory,executable:game.executable,starterCareer,optionalGroups}));
     try{
-    await retireLegacyMapFiles({directory:userDirectory,documents:inventory.documents,isRunning:async()=>(await windowsInventory()).running});
-    stopMapWatch();
-    const hasCareer=standalone?await hasMapCareer(inventory.documents,module):null;
+    const hasCareer=standalone?await hasMapCareer(gameDataParent,module):null;
     const careerHint=hasCareer===false?`In ETS2, choose New Career and select ${module}.mbd as the map module`
       :hasCareer===true?`In ETS2, select your existing ${module}.mbd career`
       :`In ETS2, create or select a career using ${module}.mbd`;
@@ -371,54 +543,65 @@ else {
     config.mapModule=module;config.mapReady=false;
     await reconcileLaunchNetwork({
       client,currentRevision:config.mapRevision,nextRevision:map?.revision,
+      currentOptionalMods:config.optionalModsActive,nextOptionalMods:contentSession.optionalCount>0,
+      currentOptionalOrder:config.optionalOrderRevision,
+      nextOptionalOrder:contentSession.optionalCount>0?optionalOrder?.revision??null:null,
+      currentHome:config.ets2Home,nextHome:gameHome.path,
       disconnect:async()=>{const previous=client;client=null;lastStatus=null;await previous.close();},
-      connect:async revision=>{config.mapRevision=revision;await connect();}
+      connect:async (revision,optionalModsActive,optionalOrderRevision,handingOff)=>{Object.assign(config,{mapRevision:revision,optionalModsActive,optionalOrderRevision,ets2Home:gameHome.path});await connect(handingOff);}
     });
     client?.setMapReady(false);
     await trace.step('network.connect',()=>connect());
+    await trace.step('network.admission',()=>waitForServerAdmission(client));
     const trafficPolicy=await trace.step('traffic.policy',()=>standalone
       ? standaloneTrafficPolicy(serverContentOrigin(config),{fetch:(url,options)=>net.fetch(url,options)})
       : serverTrafficPolicy(()=>client?.status));
     phase=trafficPolicy.enabled?'Preparing synchronised traffic…':'Disabling AI traffic…';publish();
-    await configureServerTraffic(join(inventory.documents,'Euro Truck Simulator 2','config.cfg'),join(userDirectory,'game-backups'),trafficPolicy);
+    await configureServerTraffic(join(gameHome.path,'config.cfg'),join(userDirectory,'game-backups'),trafficPolicy);
     // Mode développeur d'ETS2 (téléportation, console) : seulement avec la permission « game.developer », remis à 0 pour tous les autres.
-    await setDeveloperMode(join(inventory.documents, 'Euro Truck Simulator 2', 'config.cfg'), join(userDirectory, 'game-backups'), canUseDeveloperMode(account));
-    await trace.step('network.connect',()=>connect());
+    await setDeveloperMode(join(gameHome.path,'config.cfg'),join(userDirectory,'game-backups'),canUseDeveloperMode(account));
     phase = 'Starting ETS2 through Steam…'; publish();
     trace.mark('steam.start');
-    const result=await launchSession(game,join(payloadRoot,'native','build','heavymp-ui.dll'),join(app.getPath('appData'),'heavymp-launcher'),{
+    const result=await launchSession(game,ui,userDirectory,{
       launchSteam:()=>trace.step('steam.dispatch',()=>launchMapSteam(preparedMap,inventory,{arguments:contentSession.arguments})),
       onWaitingForGame:()=>contentSession.renew(),
       requireWindow:false,
       onGameDetected:async process=>{
         trace.mark('game.detected');
+        await trace.step('game.arguments',()=>verifyMultiplayerProcess(process,gameHome.customHome));
         // Claim the process before SDK init, without waiting for a game window.
         // Explicit native receipt authorizes uploads independently of menu ACK.
         await contentSession.claim(process);
         await trace.step('game.early-menu',()=>contentSession.waitEarlyMenu({isAlive:async()=>(await gameProcesses()).some(p=>p.pid===process.pid&&p.created===process.created),progress:value=>{phase=value;publish();}}));
         await trace.step('game.content-sdk',()=>contentSession.wait({isAlive:async()=>(await gameProcesses()).some(p=>p.pid===process.pid&&p.created===process.created),progress:value=>{phase=value;publish();}}));
-        if(!standalone){client?.setMapReady(true);return;}
-        mapWatch=watchMapSession({
-          log:join(inventory.documents,'Euro Truck Simulator 2','game.log.txt'),token:contentSession.logSession,expected:module,
-          onState({ready,loaded,loading}){
-            config.mapReady=ready;client?.setMapReady(ready);
-            phase=ready?'Map '+module+'.mbd loaded · multiplayer enabled'
-              :loaded?careerHint+' · current map: '+loaded+'.mbd'
-              :loading===module?'Loading '+module+'.mbd…'
-              :careerHint;
-            publish();
-          }
-        });
       },
       isLoaded:async()=>client?.status?.telemetry===true&&client.status.renderer?.hooked===true,
       progress:value=>{phase=value;publish();}
     });
-    if(!standalone)phase = 'HeavyMP session started · in-game chat available';
-    else if(!config.mapReady)phase=careerHint;
-    launchReady=true;
+    const sessionProfile=optionalProfileFound?optionalProfile:null;
+    const optionalNote=optionalProfileFound
+      ? (skippedOptional.length?' · '+skippedOptional.length+' optional mod(s) skipped':'')
+      : ' · Optional mods skipped because the ETS2 profile could not be read';
+    if(standalone||sessionProfile){
+        phase=sessionProfile?'Select the '+sessionProfile.name+' career in ETS2 to enable multiplayer':careerHint;
+        mapWatch=watchMapSession({
+          log:join(gameHome.path,'game.log.txt'),token:contentSession.logSession,expected:standalone?module:null,profile:sessionProfile,
+          onState({ready,loaded,loading,profileReady}){
+            config.mapReady=ready;client?.setMapReady(ready);
+            if(ready)phase=(standalone?'Map '+module+'.mbd loaded · multiplayer enabled':'HeavyMP session started')+optionalNote;
+            else if(!profileReady)phase='Select the '+sessionProfile.name+' career in ETS2 to enable multiplayer';
+            else phase=loaded?careerHint+' · current map: '+loaded+'.mbd':loading===module?'Loading '+module+'.mbd…':careerHint;
+            publish();
+          }
+        });
+    }else{
+      config.mapReady=true;client?.setMapReady(true);
+      phase = 'HeavyMP session started'+optionalNote;
+    }
+    running=true;sessionReady=true;launchReady=true;
     return { launched: true,pid:result.pid };
     }finally{await contentSession.cleanup();}
-    }finally{if(!launchReady&&mapWatch){stopMapWatch();config.mapReady=false;client?.setMapReady(false);}await trace.finish(launchReady);}
+    }finally{if(!launchReady){resetGameSession();if(serverContent?.stage==='checking')reportServerContent({stage:'failed'},serverContent.revision);}await trace.finish(launchReady);}
   }));
   await (devUrl ? window.loadURL(devUrl) : window.loadFile(rendererFile)).catch(() => {});
   window.show();
@@ -427,7 +610,7 @@ else {
   if (initialLink) window.webContents.once('did-finish-load', () => setTimeout(() => openLink(initialLink), 300));
   try { await detect(); } catch (e) { error = e.message; publish(); }
     const polling = setInterval(async () => {
-    try { const next = (await windowsInventory()).running; if(!next&&!busy&&mapWatch){stopMapWatch();config.mapReady=false;client?.setMapReady(false);}if(!next&&!busy&&(profileCleanup||running))await restoreStoppedProfiles();if (next !== running) { running = next; publish(); } } catch(e) {if(error!==e.message){error=e.message;publish();}}
+    try { const next = (await windowsInventory()).running; if(!next&&!busy&&running){resetGameSession();await restoreStoppedProfiles();}if (next !== running) { running = next; publish(); } } catch(e) {if(error!==e.message){error=e.message;publish();}}
   }, 3000);
   app.on('window-all-closed', () => app.quit());
   let quitting=false;

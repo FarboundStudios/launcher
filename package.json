@@ -1,6 +1,6 @@
 {
   "name": "heavymp-launcher",
-  "version": "1.0.3",
+  "version": "1.0.13",
   "private": true,
   "description": "HeavyMP launcher for Euro Truck Simulator 2: open-source Electron application (Steam sign-in, community servers).",
   "author": "HeavyMP.com (Farbound Studios) <https://farboundstudios.com>",
@@ -30,7 +30,9 @@
     "flag-icons": "^7.6.0",
     "lucide-react": "^1.55.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "yauzl": "3.3.0",
+    "yazl": "3.3.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.3",

@@ -1,0 +1,17 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- Open per-server pages showing branding, descriptions, community links, collision and AI traffic status, and optional mod allowlists with Workshop and local acquisition links.
+- Display collision and AI traffic status on server list rows.
+- Choose an ETS2 career for optional mods. The launcher mounts only approved, career-enabled mods declaring `mp_mod_optional: true`, in the order specified by the server.
+- View and uninstall cached files per server and move the shared content cache. A compatible Windows native bridge is required when using a custom game home or relocated cache.
+
+### Changed
+
+- Show checking, download and verification progress per server. Play becomes available when the required files are ready.
+- Keep shared content outside the normal ETS2 mod folder and stage it for the selected session.
+- Support multiple instances on the same host and retain server selection and readiness separately per address.
+- Distinguish the launcher’s network connection from the game bridge confirming a playable session.

@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { Chip } from "@/components/ui/common/chip";
 import { cx } from "@/components/ui/common/cx";
 import { Link } from "@/router";
 import { useLauncher } from "./provider";
 import { ServerName } from "./server-name";
 import { Flag } from "./flag";
-import { SelectedBar, ServerAvatar, count, versionOf } from "./parts";
-import { t, type Srv } from "./lib";
+import { SelectedBar, ServerAvatar, ServerFeatures, count, versionOf } from "./parts";
+import type { Srv } from "./lib";
 
 const PATREON = "#DE8F34";
 const RANK = { OFFICIAL: 0, PARTNER: 1, COMMUNITY: 2 } as const;
@@ -31,24 +31,13 @@ function Badges({ s }: { s: Srv }) {
   );
 }
 
-/** ✓ / ✗ of a function the server announces (traffic, collisions); nothing when it does not say. */
-function Flag2({ value, label }: { value: boolean | null; label: string }) {
-  if (typeof value !== "boolean") return <span className="w-14 shrink-0" />;
-  return (
-    <span className={cx("flex w-14 shrink-0 flex-col items-center gap-0.5", value ? "text-success" : "text-error")} title={label}>
-      {value ? <Check className="size-4" aria-hidden /> : <X className="size-4" aria-hidden />}
-      <span className="text-foreground-subtle text-[0.55rem] tracking-widest uppercase">{label}</span>
-    </span>
-  );
-}
-
-function SelectButton({ s, className }: { s: Srv; className?: string }) {
-  const { selectedId, chooseServer } = useLauncher();
+export function SelectButton({ s, className }: { s: Srv; className?: string }) {
+  const { selectedId, chooseServer, launcher } = useLauncher();
   const active = s.id === selectedId;
   return (
     <button
       type="button"
-      disabled={!s.online || s.outdated}
+      disabled={!s.online || s.outdated || Boolean(launcher?.busy)}
       onClick={() => chooseServer(s.id)}
       style={!active && s.patreon ? { color: PATREON, borderColor: PATREON } : undefined}
       className={cx(
@@ -59,6 +48,15 @@ function SelectButton({ s, className }: { s: Srv; className?: string }) {
     >
       {active ? "Selected" : "Select"}
     </button>
+  );
+}
+
+function ViewButton({ server, tabIndex }: { server: Srv; tabIndex?: number }) {
+  return (
+    <Link href={"/server/" + server.id} tabIndex={tabIndex} aria-label={"View " + server.name}
+      className="border-border text-foreground-muted hover:text-foreground-intense inline-flex min-h-10 shrink-0 items-center rounded-xl border px-3 text-xs font-semibold hover:bg-white/8 focus-visible:outline-2 focus-visible:outline-offset-2">
+      View
+    </Link>
   );
 }
 
@@ -110,6 +108,8 @@ function Slider({ slides }: { slides: Srv[] }) {
                   <span className="text-foreground-muted block truncate text-sm">{[versionOf(s), s.summary].filter(Boolean).join(" · ")}</span>
                 </span>
                 <Players s={s} big />
+                <ServerFeatures collisions={s.collisions} traffic={s.traffic} className="gap-4" />
+                <ViewButton server={s} tabIndex={i === at ? 0 : -1} />
                 <SelectButton s={s} />
               </div>
             </article>
@@ -138,28 +138,40 @@ function Slider({ slides }: { slides: Srv[] }) {
 }
 
 function Row({ s, popular }: { s: Srv; popular: boolean }) {
-  const { selectedId } = useLauncher();
+  const { selectedId, launcher } = useLauncher();
   const sub = [versionOf(s), s.map, s.summary].filter(Boolean).join(" · ");
+  const progress = launcher?.serverContent?.serverId === s.id ? launcher.serverContent : null;
+  let contentLabel = s.contentRevision ? s.cachedRevision === s.contentRevision ? "Files cached" : s.hasCache ? "Update available" : "Download required" : null;
+  if (progress?.stage === "checking") contentLabel = "Checking files";
+  if (progress?.stage === "downloading" || progress?.stage === "verifying") {
+    const percent = Math.floor(progress.receivedBytes / progress.totalBytes * 100);
+    contentLabel = `${progress.stage === "downloading" ? "Downloading" : "Verifying"} ${percent}%`;
+  }
+  if (progress?.stage === "failed") contentLabel = "File check failed";
+  if (progress?.stage === "ready" && progress.revision === s.contentRevision) contentLabel = "Files ready";
   return (
     <li
-      className={cx("flex items-center gap-3 rounded-xl border px-3 py-2.5", s.online ? "" : "opacity-60", s.id === selectedId ? "border-primary/70 bg-primary/8" : "border-border bg-background-muted")}
+      className={cx("rounded-xl border px-3 py-2.5", s.online ? "" : "opacity-60", s.id === selectedId ? "border-primary/70 bg-primary/8" : "border-border bg-background-muted")}
       style={s.patreon && s.id !== selectedId ? { borderColor: `${PATREON}b3` } : undefined}
     >
-      <ServerAvatar server={s} className="size-11" />
-      <span className="min-w-0 flex-1">
-        <b className="flex items-center gap-2 text-[0.95rem] font-semibold" style={s.patreon ? { color: PATREON } : undefined}>
-          <Flag code={s.country} /><span className="truncate"><ServerName name={s.name} colors={s.nameColors} /></span>
-          <Badges s={s} />
-          {popular && <Chip size="xs" tone="neutral">Popular</Chip>}
-          {(s.regularity ?? 0) >= 70 && <Chip size="xs" tone="neutral">Regular {s.regularity}%</Chip>}
-          {!s.online && <span className="text-error text-xs font-normal">Offline</span>}
-        </b>
-        <span className="text-foreground-subtle block truncate text-xs">{sub}</span>
-      </span>
-      <Players s={s} />
-      <Flag2 value={s.traffic} label="Traffic" />
-      <Flag2 value={s.collisions} label="Collision" />
-      <SelectButton s={s} />
+      <div className="flex items-center gap-3">
+        <ServerAvatar server={s} className="size-11" />
+        <span className="min-w-0 flex-1">
+          <b className="flex items-center gap-2 text-[0.95rem] font-semibold" style={s.patreon ? { color: PATREON } : undefined}>
+            <Flag code={s.country} /><span className="truncate"><ServerName name={s.name} colors={s.nameColors} /></span>
+            <Badges s={s} />
+            {popular && <Chip size="xs" tone="neutral">Popular</Chip>}
+            {(s.regularity ?? 0) >= 70 && <Chip size="xs" tone="neutral">Regular {s.regularity}%</Chip>}
+            <span className={cx("text-xs font-normal", s.online ? "text-success" : "text-error")}>{s.online ? "Online" : "Offline"}</span>
+          </b>
+          <span className="text-foreground-subtle block truncate text-xs">{sub}</span>
+          {s.online && contentLabel && <span className="text-foreground-muted block text-xs">{contentLabel}</span>}
+        </span>
+        <Players s={s} />
+        <ServerFeatures collisions={s.collisions} traffic={s.traffic} className="gap-4" />
+        <ViewButton server={s} />
+        <SelectButton s={s} />
+      </div>
     </li>
   );
 }
