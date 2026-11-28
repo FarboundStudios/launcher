@@ -1,12 +1,21 @@
 // Construction de l'installateur Windows (NSIS) et de la version portable.
+const releaseRepository = process.env.HEAVYMP_RELEASE_REPOSITORY ?? 'FarboundStudios/launcher';
+if (!/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(releaseRepository)) throw Error('HEAVYMP_RELEASE_REPOSITORY must be owner/repository.');
+const [owner, repo] = releaseRepository.split('/');
 // Le service réseau, le client, le protocole commun, le téléphone et les binaires sont copiés dans resources/payload.
 module.exports = {
   appId: 'com.heavymp.launcher',
-  productName: 'HeavyMP',
+  productName: 'HeavyMP Launcher',
   executableName: 'HeavyMP',
   artifactName: 'HeavyMP-Setup-${version}.${ext}',
   directories: { output: 'release' },
-  files: ['electron/**/*', 'dist/**/*', 'build/icon.png', 'package.json'],
+  extraMetadata: { heavyMpReleaseRepository: releaseRepository },
+  publish: { provider: 'github', owner, repo, releaseType: 'release' },
+  beforePack: async ({ packager }) => {
+    const { checkPayload } = await import('./scripts/check-payload.mjs');
+    await checkPayload(packager.appDir);
+  },
+  files: ['electron/**/*', 'dist/**/*', 'build/icon.png', 'package.json', 'LICENSE'],
   // electron-builder écarte les dossiers node_modules : celui du service réseau (« ws ») est donc copié par une entrée à part.
   extraResources: [
     { from: 'payload', to: 'payload', filter: ['**/*', '!node_modules/**', '!**/.gitkeep', '!phone/**', '!phone-public/**'] },
@@ -19,5 +28,5 @@ module.exports = {
   protocols: [{ name: 'HeavyMP', schemes: ['heavymp'] }],
   win: { target: ['nsis'], icon: 'build/icon.png' },
   nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false },
-  portable: { artifactName: 'HeavyMP-Portable-${version}.${ext}' },
+  portable: { artifactName: 'HeavyMP-Launcher-Portable-${version}.${ext}' },
 };

@@ -9,7 +9,7 @@ const server = (over: Partial<Srv> & Pick<Srv, "id" | "name">): Srv => ({
 });
 
 const servers: Srv[] = [
-  server({ id: "eu1", name: "Server One", country: "FR", category: "OFFICIAL", summary: "The main server", playerCount: 47, maxPlayers: 128 }),
+  server({ id: "eu1", name: "Server One", country: "FR", category: "OFFICIAL", summary: "The main server", playerCount: 47, maxPlayers: 128, allowOptionalMods: true }),
   server({ id: "eu2", name: "Server Two", category: "OFFICIAL", summary: "Relaxed convoys, all day", playerCount: 21, maxPlayers: 128, traffic: false }),
   server({ id: "pm", name: "Promods Lovers", country: "DE", nameColors: "ff3b30,ff5a2c,ff7a1f,ff9a14,ffba0a,ffd60a,b8e00c,34c759,00c7be,0a84ff,5e5ce6,bf5af2,ff2d92,ff2d92", category: "PARTNER", promoted: true, patreon: true, summary: "Long hauls across ProMods", playerCount: 9, maxPlayers: 32 }),
   server({ id: "old", name: "Old Roads", outdated: true, gameVersion: "1.52.0.1", minimumVersion: "1.60.0.0", playerCount: 2, maxPlayers: 16 }),
@@ -55,8 +55,10 @@ export function mockBridge(): Bridge {
       push({ config: { ready: true, connecting: false, serverId: id }, network: { connected: true, pingMs: 34 } });
       return { ok: true, state };
     },
+    prepareServer: async (id) => ({ ok: true, state: push({ serverContent: { serverId: id, revision: null, stage: "empty" } }) }),
     launch: async () => { push({ running: true }); return { ok: true, state }; },
     update: async () => ({ ok: true, state }),
+    autoUpdate: async () => ({ ok: true, state }),
     windowControl: async () => undefined,
     signIn: async () => ({ ok: true }),
     me: async () => ({ signedIn: true, name: "Trix", avatar: null, servers: servers.slice(0, 2).map(({ id, name }) => ({ id, name })) }),
@@ -67,6 +69,19 @@ export function mockBridge(): Bridge {
     getSettings: async () => ({ extraServers: [] }),
     saveSettings: async (value) => ({ extraServers: [], ...value }),
     directServers: async () => [],
+    serverPage: async (id) => ({
+      online: true, collisions: true, traffic: false, page: null,
+      optionalMods: id === "eu1" ? { status: "ready", mods: [
+        { name: "Better Raindrops", source: "workshop", match: "2980583543", downloadUrl: "https://steamcommunity.com/sharedfiles/filedetails/?id=2980583543" },
+        { name: "Spring", source: "local", match: "spring.scs", downloadUrl: "https://example.org/spring" },
+      ] }
+      : { status: "disabled" },
+    }),
+    cachedFiles: async () => [],
+    cacheLocation: async () => "C:\\HeavyMP Server Cache",
+    chooseCacheLocation: async () => ({ ok: true }),
+    openCache: async () => ({ ok: true }),
+    removeCachedFile: async () => ({ ok: true }),
     onNavigate: () => () => undefined,
     onState: (callback) => { listeners.add(callback); return () => listeners.delete(callback); },
   };

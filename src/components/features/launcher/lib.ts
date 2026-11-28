@@ -3,19 +3,45 @@
 
 export type Ban = { scope?: "site" | "game"; until?: string | null; reason?: string | null };
 
+export type ServerContentProgress = { serverId: string; revision: string | null; activity?: string[] } & (
+  | { stage: "empty" }
+  | { stage: "failed" }
+  | { stage: "checking"; file?: string; totalFiles?: number }
+  | { stage: "required" | "downloading" | "verifying" | "ready"; file?: string; totalFiles: number; completedFiles: number; cachedFiles: number; receivedBytes: number; totalBytes: number }
+);
+export type CachedServerFile = { name: string; size: number; sha256: string; cached: boolean };
+export type ServerOptionalMods =
+  | { status: "ready"; mods: { name: string; source: "local" | "workshop"; match: string; downloadUrl?: string | null }[] }
+  | { status: "offline" | "disabled" | "unavailable" };
+export type ServerPageContent = {
+  schema: 1; description: string; bannerUrl: string; websiteUrl: string;
+  discordUrl: string; whatsappUrl: string; html: string; css: string;
+};
+export type ServerPage = {
+  page: ServerPageContent | null;
+  optionalMods: ServerOptionalMods;
+  online: boolean;
+  collisions: boolean | null;
+  traffic: boolean | null;
+};
+
 /** State sent by the Electron application (see launcher/main.mjs, state()). */
 export type LauncherState = {
   game?: { version?: string; root?: string; compatible?: boolean; requiredVersion?: string } | null;
   running?: boolean;
   busy?: boolean;
+  autoLauncherUpdates?: boolean;
+  autoServerUpdates?: boolean;
+  sessionReady?: boolean;
+  serverContent?: ServerContentProgress | null;
   phase?: string;
   error?: string;
-  network?: { connected?: boolean; error?: string; pingMs?: number };
+  network?: { connected?: boolean; error?: string; pingMs?: number; announcement?: string | null };
   config?: { ready?: boolean; serverId?: string; connecting?: boolean };
   account?: { ban?: Ban | null; steamLinked?: boolean; betaAccess?: boolean; signedIn?: boolean; name?: string | null; rank?: { name: string; color?: string } | null };
   update?: { status: string; version?: string; progress?: number; notes?: string; error?: string } | null;
   updateRequired?: { minVersion?: string } | null;
-  launcher?: { version?: string };
+  launcher?: { version?: string; releasesUrl?: string; autoUpdateSupported?: boolean };
 };
 
 /** A server of the directory (data/server-browser). Never an address or a port. */
@@ -31,6 +57,11 @@ export type Srv = {
   category: "OFFICIAL" | "PARTNER" | "COMMUNITY";
   game: "ETS2" | "ATS";
   map: string | null;
+  contentRevision?: string | null;
+  cachedRevision?: string | null;
+  hasCache?: boolean;
+  cachedFileCount?: number;
+  allowOptionalMods?: boolean;
   gameVersion: string | null;
   minimumVersion: string | null;
   outdated: boolean;
@@ -73,8 +104,10 @@ export type Bridge = {
   chooseGame(): Promise<Result>;
   /** `interactive: false` (start-up, automatic reconnection) never opens the browser for Steam. */
   selectServer(id: string, interactive?: boolean): Promise<Result>;
+  prepareServer(id: string, download: boolean): Promise<Result>;
   launch(): Promise<Result>;
   update(command: "check" | "install" | "download"): Promise<Result>;
+  autoUpdate(category: "autoLauncherUpdates" | "autoServerUpdates", enabled: boolean): Promise<Result>;
   windowControl(action: "minimize" | "toggleMaximize" | "close"): Promise<unknown>;
   onState(callback: (state: LauncherState) => void): () => void;
   /** Steam sign-in of the launcher: opens the browser, waits for Steam, then reads the public profile. */
@@ -88,6 +121,12 @@ export type Bridge = {
   getSettings(): Promise<Settings>;
   saveSettings(settings: Partial<Settings>): Promise<Settings>;
   directServers(): Promise<Srv[]>;
+  serverPage(id: string): Promise<ServerPage>;
+  cachedFiles(id: string): Promise<CachedServerFile[]>;
+  cacheLocation(): Promise<string>;
+  chooseCacheLocation(): Promise<Result>;
+  openCache(id: string, digest?: string): Promise<Result>;
+  removeCachedFile(id: string, digest?: string): Promise<Result>;
   onNavigate(callback: (route: string) => void): () => void;
 };
 export type Settings = { extraServers: { address: string; name: string }[] };

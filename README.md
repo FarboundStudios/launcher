@@ -2,6 +2,12 @@
 
 # HeavyMP Launcher
 
+Built with HeavyMP - https://heavymp.com
+
+See the [changelog](CHANGELOG.md) for the current development changes.
+
+On a server allowing optional mods, **Play** lets you choose an ETS2 career when you have several. Open the same career in ETS2 to enable multiplayer with its optional mods. The server’s slots approve local and Workshop mods and determine their load order. A mod must be enabled in the chosen career and declare `mp_mod_optional: true` in `manifest.sii`.
+
 The **HeavyMP launcher** for Euro Truck Simulator 2, as a standalone **Electron** application. It is open source, and it is **our** project:
 the name and the logo are HeavyMP's. If you fork it, make it your own (name, logo, icon, `appId`, protocol in `electron-builder.config.cjs`
 and `electron/config.mjs`).
@@ -12,8 +18,18 @@ and `electron/config.mjs`).
    minutes, and the launcher has Steam confirm the answer. Your SteamID, name and avatar come from Steam.
 2. **Choose the server you want to play on.** The list starts with **Demo HeavyMP** (`https://demo.heavymp.com`), which you can remove. You add the address of each server (Settings → Servers). The launcher reads its public
    discovery description (name, state, game version, players, map) from the [server](../scs-server) ("serveur type").
-3. **Play.** It detects ETS2, installs the plugin, prepares the server content, starts the game through Steam and connects the network
-   service **as a guest** with your Steam name and a persistent local identity (that is how the server's `connection.auth: "guest"` works).
+3. **Prepare the selected server.** HeavyMP checks the published revision. Select **Update** when files are missing and watch the progress below the button. Each server has its own catalog under `%APPDATA%/heavymp-launcher/content/servers`. Verified archives are stored by checksum in `content/objects` and reused across servers. The download does not install files in the game's `mod` folder.
+4. **Play.** HeavyMP checks the current revision again, authenticates as a guest, and starts ETS2 through Steam. The launcher shows when the game bridge has confirmed the multiplayer session separately from the network connection.
+
+HeavyMP reads the active Steam account’s ETS2 `-homedir` option and verifies the game process uses the same folder. The compatible bridge keeps `-pure` and `-noworkshop` enabled, verifies server content, and mounts it from the HeavyMP cache. Steam launch options stay as configured.
+
+Open **Settings → Server storage** to choose a location for every server’s cache. The launcher copies and verifies existing downloads before switching locations. Each server has its own row and identifier, with **Open folder**, **View files**, and **Uninstall**. Update a server to restore removed archives. Archives used by other servers stay available to those servers.
+
+If the cache folder is deleted, the launcher recreates it when its managed location is intact or uses the default local cache if the managed folder is gone. If the drive is disconnected, reconnect it to use your downloads again or choose another cache folder in Settings.
+
+Enable automatic server file updates in **Settings → Server storage**. The launcher updates the selected server, verifies any new downloads, and removes superseded archives when no other server needs them.
+
+If you host the HeavyMP server in Docker, add each instance’s public HTTPS origin under **Settings → Servers**, for example `https://mp.example.com`. Use the same origin you entered when creating or importing that instance in Server Manager. The Dockerfile and hosting guide are in the [HeavyMP server repository](../scs-server).
 
 ```
 ┌──────────────────────────── HeavyMP Launcher (Electron) ───────────────────────────┐
@@ -57,7 +73,7 @@ No binaries or server yet? The interface alone runs in a browser with simulated 
 
 ### Binaries
 
-These files are build outputs or third-party runtimes, so they are **not versioned**; they go in `payload/`:
+The launcher bundles these build outputs and third-party runtimes from `payload/`:
 
 | File | What |
 |---|---|
@@ -67,16 +83,20 @@ These files are build outputs or third-party runtimes, so they are **not version
 | `payload/runtime/node.exe` | Node.js used by the network service ([nodejs.org](https://nodejs.org)) |
 
 The plugin and the network protocol keep their file names: they are compiled into the DLLs and the server's wire format.
-`npm run binaries -- "<folder>"` copies the four files from an existing build.
+`npm run binaries -- "<folder>"` imports the four files from an existing build and adapts the known ETS2 1.62.3.3s release bridge for custom game folders and managed cache relocation. The adaptation is restricted to the supported bridge’s SHA-256.
 
 ### Build the installer
 
 ```bash
 npm run package            # NSIS installer: release/HeavyMP-Setup-<version>.exe
-npm run package:portable   # portable: release/HeavyMP-Portable-<version>.exe
+npm run package:portable   # portable: release/HeavyMP-Launcher-Portable-<version>.exe
 ```
 
-`npm run package` syncs the payload, builds the interface and checks that every file is present. Installers are unsigned unless you configure a
+The installed Windows launcher shows its version in the title bar. Automatic updates are enabled by default and install verified updates after ETS2 closes. Manage this option or check manually under **Settings → Launcher**. Portable builds link to the same Releases page for manual updates.
+
+The installer uses `FarboundStudios/launcher` as its default update feed. Set `HEAVYMP_RELEASE_REPOSITORY` to `owner/repository` when building for a fork. Publish the installer, `latest.yml`, and its blockmap together in a public GitHub release whose `v` tag matches `package.json`.
+
+`npm run package` syncs the payload, builds the interface and verifies that the bundled ETS2 bridge supports custom game folders and relocated caches. Installers are unsigned unless you configure a
 certificate for electron-builder.
 
 ## Data on your PC
@@ -86,7 +106,7 @@ Stored in `%APPDATA%\HeavyMP Launcher\`:
 | File | Content |
 |---|---|
 | `identity.json` | your Steam identity (SteamID64, name, avatar). *Sign out* deletes it. |
-| `settings.json` | the servers you added (up to 20 `{ address, name }`; HTTPS only, HTTP allowed for `localhost`) |
+| `settings.json` | up to 20 saved server addresses and names. Use HTTPS for public servers. Use each instance's HTTP port for servers on this PC. |
 | `preferences.json` | the ETS2 folder you chose |
 
 Joining needs an **HTTPS** server (a local HTTP server can be added and monitored, not joined).

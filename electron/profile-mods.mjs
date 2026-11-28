@@ -10,6 +10,13 @@ const MAX=4*1024*1024;
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 async function exists(file){try{await lstat(file);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
+export function profileFromGameLog(line){
+ const name=/\s:\s+New profile selected: '(.*)'\s*$/.exec(line)?.[1];
+ if(name!==undefined)return {id:Buffer.from(name,'utf8').toString('hex')};
+ const save=/\s:\s+Loading save\..*\/home\/(profiles|steam_profiles)\/((?:[0-9a-f]{2}){1,128})\/save\//i.exec(line);
+ return save?{area:save[1].toLowerCase(),id:save[2].toLowerCase()}:null;
+}
+
 export function decodeProfile(bytes){
  if(bytes.length>MAX)throw Error('Profil ETS2 trop volumineux.');
  let data=bytes;

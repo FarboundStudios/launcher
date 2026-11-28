@@ -84,12 +84,26 @@ export function createNetworkClient(config, { executable, worker, logFile, ticke
   });
 }
 
+export async function waitForServerAdmission(client, timeout=15000) {
+  if(!client)throw Error('The multiplayer network is unavailable.');
+  if(client.status?.connected)return;
+  await new Promise((resolve,reject)=>{
+    const ready=status=>{if(status?.connected){cleanup();resolve();}};
+    const cleanup=()=>{clearTimeout(timer);client.events.off('status',ready);};
+    const timer=setTimeout(()=>{
+      cleanup();reject(Error(client.status?.error||'The server did not confirm your connection. Try again.'));
+    },timeout);
+    client.events.on('status',ready);
+    ready(client.status);
+  });
+}
+
 // A normal Play must retain the authenticated worker/socket and its local telemetry ports.
-// Only a changed map revision requires a new admission handshake.
-export async function reconcileLaunchNetwork({client,currentRevision,nextRevision,disconnect,connect}){
+// Rebuild the worker when admission or its local game-data root changes.
+export async function reconcileLaunchNetwork({client,currentRevision,nextRevision,currentOptionalMods=false,nextOptionalMods=false,currentOptionalOrder=null,nextOptionalOrder=null,currentHome=null,nextHome=null,disconnect,connect}){
  const revision=nextRevision??null;
- if(client&&(currentRevision??null)===revision)return false;
+ if(client?.status?.connected&&(currentRevision??null)===revision&&currentOptionalMods===nextOptionalMods&&currentOptionalOrder===nextOptionalOrder&&currentHome===nextHome)return false;
  if(client)await disconnect();
- await connect(revision);
+ await connect(revision,nextOptionalMods,nextOptionalOrder,Boolean(client));
  return true;
 }

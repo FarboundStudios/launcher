@@ -30,7 +30,7 @@ type Players = { count?: number; maxPlayers?: number; players?: { name: string }
 export type ToastItem = { id: number; message: string; kind: "info" | "ok" | "error" };
 
 /** What the Play button shows: label, the reason when disabled, and what clicking that reason does. */
-export type PlayModel = { disabled: boolean; label: string; hint?: string; busy?: boolean; goto?: "settings"; retry?: boolean; danger?: boolean; beta?: boolean };
+export type PlayModel = { disabled: boolean; label: string; hint?: string; busy?: boolean; goto?: "settings"; retry?: boolean; danger?: boolean; beta?: boolean; prepare?: "check" | "download" };
 
 type Ctx = {
   bridge: Bridge | null;
@@ -241,7 +241,7 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
 
   const chooseServer = useCallback(
     (id: string) => {
-      if (id === ref.current.selectedId && !selectFailed) return;
+      if (ref.current.launcher?.busy || id === ref.current.selectedId && !selectFailed) return;
       remember(id);
       void connectTo(id);
       const name = ref.current.browser.find((s) => s.id === id)?.name ?? id;
@@ -254,6 +254,17 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
   const selected = useMemo(() => browser.find((s) => s.id === selectedId) ?? null, [browser, selectedId]);
   const connected = Boolean(selectedId && launcher?.network?.connected === true && launcher.config?.serverId === selectedId);
   const handshaking = Boolean(launcher?.config?.ready && launcher.config.serverId === selectedId && !launcher.network?.connected && !launcher.network?.error);
+  const content = launcher?.serverContent?.serverId === selectedId ? launcher.serverContent : null;
+  const lastContentCheck = useRef("");
+  useEffect(() => {
+    if (!selected?.online) { lastContentCheck.current = ""; return; }
+    if (!bridge?.prepareServer || !launcher?.game || launcher.busy || launcher.running || selecting || launcher.config?.serverId !== selected.id) return;
+    const autoDownload = launcher.autoServerUpdates === true;
+    const key = JSON.stringify([selected.id, selected.contentRevision, launcher.game.root, autoDownload, Boolean(selected.hasCache)]);
+    if (lastContentCheck.current === key) return;
+    lastContentCheck.current = key;
+    void run("prepareServer", [selected.id, autoDownload], !autoDownload).then(() => loadBrowser());
+  }, [bridge, launcher, selected, selecting, run, loadBrowser]);
 
   const model = useMemo<PlayModel>(() => {
     const state = launcher;
@@ -264,8 +275,16 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     if (state.account && state.account.steamLinked === false) return { disabled: true, label: t("play"), hint: t("steamRequired") };
     // Private beta: the game is reserved to selected, invited or subscribed accounts; the link leads to /beta.
     if (state.account && state.account.betaAccess === false) return { disabled: true, label: t("play"), hint: t("betaRequired"), beta: true };
-    if (state.busy) return { disabled: true, label: t("launching"), hint: state.phase, busy: true };
-    if (state.running) return { disabled: true, label: t("gameRunning"), hint: t("gameRunningHint") };
+    if (state.busy) {
+      const stage = content?.stage;
+      if (stage === "checking") return { disabled: true, label: "Checking files", busy: true };
+      if (content?.stage === "downloading" || content?.stage === "verifying") {
+        const percent = Math.floor(content.receivedBytes / content.totalBytes * 100);
+        return { disabled: true, label: `${stage === "downloading" ? "Downloading" : "Verifying"} ${percent}%`, busy: true };
+      }
+      return { disabled: true, label: t("launching"), hint: state.phase, busy: true };
+    }
+    if (state.running) return { disabled: true, label: t("gameRunning"), hint: state.error || t("gameRunningHint"), danger: Boolean(state.error) };
     if (!state.game) return { disabled: true, label: t("play"), hint: t("noGameHint"), goto: "settings" };
     // Each server announces its own game version: that one (reported by the application) is compared; the site's value is a fallback.
     // Barrier: the chosen server runs a game version that is no longer supported; nobody connects to it.
@@ -275,26 +294,41 @@ export function LauncherProvider({ children }: { children: ReactNode }) {
     const mine = gameVersion(state.game.version);
     const theirs = gameVersion(selected?.gameVersion);
     if (selected && selected.game !== "ATS" && mine && theirs && mine !== theirs) return { disabled: true, label: t("play"), hint: t("versionMismatch", mine, theirs), danger: true };
+    if (selected?.online === false) return { disabled: true, label: t("play"), hint: t("offlineHint"), retry: true };
+    if (bridge?.prepareServer && !selected && state.config?.serverId === selectedId) return { disabled: true, label: "Checking server", busy: true };
+    if (bridge?.prepareServer && selected?.online && state.config?.serverId === selected.id && !selecting) {
+      if (content?.stage === "required") return { disabled: false, label: "Update", prepare: "download", hint: state.error, danger: Boolean(state.error) };
+      if (content?.stage === "failed") return { disabled: false, label: "Check server files", prepare: "check", hint: state.error, danger: Boolean(state.error) };
+      if (!content || content.revision !== (selected.contentRevision ?? null) || !["ready", "empty"].includes(content.stage)) {
+        return { disabled: true, label: "Checking files", busy: true };
+      }
+    }
     // Play only exists once the player is AUTHENTICATED on the server: a click too early used to start ETS2 solo.
-    if (connected) return { disabled: false, label: t("play") };
+    if (connected) return { disabled: false, label: t("play"), hint: state.error, danger: Boolean(state.error) };
     if (selecting || state.config?.connecting) return { disabled: true, label: t("connecting"), hint: t("connectingHint"), busy: true };
     if (selectFailed) return { disabled: true, label: t("play"), hint: t("connectFailed"), retry: true, danger: true };
     const server = servers.find((s) => s.id === selectedId);
     if (server && !server.online) return { disabled: true, label: t("play"), hint: t("offlineHint"), retry: true };
     if (state.network?.error) return { disabled: true, label: t("play"), hint: state.network.error, retry: true, danger: true };
     return { disabled: true, label: t("connecting"), hint: t("authHint"), busy: true };
-  }, [launcher, updateRequired, selected, me, connected, selecting, selectFailed, servers, selectedId]);
+  }, [launcher, updateRequired, selected, me, connected, selecting, selectFailed, servers, selectedId, content, bridge]);
   ref.current.model = model;
 
   const play = useCallback(async () => {
     if (ref.current.model?.disabled) return;
+    const prepare = ref.current.model?.prepare;
+    if (prepare && ref.current.selectedId) {
+      await run("prepareServer", [ref.current.selectedId, prepare === "download"], true);
+      await loadBrowser();
+      return;
+    }
     if (!(await ensureConnected())) {
       toast(t("connectFailed"), "error");
       return;
     }
-    const result = await run("launch", [], false);
-    if (result.ok) toast(t("launched"), "ok");
-  }, [ensureConnected, run, toast]);
+    const result = await run("launch", [], true);
+    if (result.ok && result.state?.sessionReady) toast(t("launched"), "ok");
+  }, [ensureConnected, loadBrowser, run, toast]);
 
   const retry = useCallback(() => {
     if (ref.current.selectedId) void connectTo(ref.current.selectedId);

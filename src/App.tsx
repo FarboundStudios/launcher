@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Backdrop } from "@/components/features/launcher/backdrop";
 import { getJSON, mocked, type Me } from "@/components/features/launcher/lib";
 import { LoginView } from "@/components/features/launcher/login-view";
+import { ServerDetailsView } from "@/components/features/launcher/server-details-view";
 import { ServersView } from "@/components/features/launcher/servers-view";
 import { SettingsView } from "@/components/features/launcher/settings-view";
 import { LauncherShell } from "@/components/features/launcher/shell";
@@ -10,6 +11,7 @@ import { navigate, useRoute } from "@/router";
 // 1. Sign in with Steam (the launcher does it itself, no account service)  2. choose the server you want to play on (list, settings).
 export function App() {
   const { path } = useRoute();
+  const serverId = /^\/server\/([a-z0-9_-]{1,32})$/.exec(path)?.[1];
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
 
   const refresh = useCallback(() => {
@@ -34,6 +36,8 @@ export function App() {
       <div className="relative z-10 h-full">
         {path === "/settings" ? (
           <SettingsView />
+        ) : serverId ? (
+          <ServerDetailsView key={serverId} id={serverId} />
         ) : (
           <div className="bg-background/70 h-full backdrop-blur-sm">
             <ServersView />

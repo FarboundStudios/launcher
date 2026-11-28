@@ -1,6 +1,6 @@
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import { readFile, writeFile, access, mkdir, copyFile, realpath, lstat, unlink } from 'node:fs/promises';
-import { join, resolve, dirname, relative, isAbsolute } from 'node:path';
+import { join, resolve, dirname, relative, isAbsolute, win32 } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -8,9 +8,11 @@ import { LEGACY_PLUGIN_FILES } from './migration.mjs';
 const protocolPath=import.meta.url.includes('/app.asar/')?join(process.resourcesPath,'payload','server', 'shared','protocol.mjs'):resolve(dirname(fileURLToPath(import.meta.url)),'..','payload','server','shared','protocol.mjs');
 const {GAME_VERSION}=await import(pathToFileURL(protocolPath).href);
 export const NATIVE_GAME_VERSION=GAME_VERSION.replace(/s$/,'');
+export const CUSTOM_HOME_BRIDGE_SHA256='e5e43df0ba66f87f8f0d5cf2e917cbdffdfba8b75ee96b4d506e47231898900c';
+export const RELOCATABLE_CACHE_BRIDGE_SHA256='d4983fdd7a2d63c722a94ef5799ef98e802cd782e61f7cb71b33ec5f3abfa299';
 const execute = promisify(execFile);
 const ps = async (script, env = {}) => {
-  const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+  const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+script],
     { windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024, env: { ...process.env, ...env } });
   return JSON.parse(stdout.replace(/^\uFEFF/, '').trim() || 'null');
 };
@@ -38,7 +40,124 @@ export function parseVdf(text) {
 }
 
 export async function windowsInventory() {
-  return ps("$steamPaths=@(); foreach($registryPath in @('HKCU:\\Software\\Valve\\Steam','HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam','HKLM:\\SOFTWARE\\Valve\\Steam')) { $item=Get-ItemProperty -LiteralPath $registryPath -ErrorAction SilentlyContinue; if($item.SteamPath){$steamPaths+=$item.SteamPath}; if($item.InstallPath){$steamPaths+=$item.InstallPath} }; $drives=@(Get-PSDrive -PSProvider FileSystem | Where-Object {$_.Root -match '^[A-Z]:\\\\$'} | ForEach-Object {$_.Root}); $running=@(Get-Process -Name eurotrucks2 -ErrorAction SilentlyContinue).Count -gt 0; @{steamPaths=@($steamPaths); drives=$drives; running=$running; documents=[Environment]::GetFolderPath('MyDocuments')} | ConvertTo-Json -Compress");
+  return ps("$steamPaths=@(); foreach($registryPath in @('HKCU:\\Software\\Valve\\Steam','HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam','HKLM:\\SOFTWARE\\Valve\\Steam')) { $item=Get-ItemProperty -LiteralPath $registryPath -ErrorAction SilentlyContinue; if($item.SteamPath){$steamPaths+=$item.SteamPath}; if($item.InstallPath){$steamPaths+=$item.InstallPath} }; $active=(Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Valve\\Steam\\ActiveProcess' -ErrorAction SilentlyContinue).ActiveUser; $drives=@(Get-PSDrive -PSProvider FileSystem | Where-Object {$_.Root -match '^[A-Z]:\\\\$'} | ForEach-Object {$_.Root}); $running=@(Get-Process -Name eurotrucks2 -ErrorAction SilentlyContinue).Count -gt 0; @{steamPaths=@($steamPaths); steamActiveUser=$active; drives=$drives; running=$running; documents=[Environment]::GetFolderPath('MyDocuments')} | ConvertTo-Json -Compress");
+}
+
+function vdfGet(object, name) {
+  const key = Object.keys(object ?? {}).find(key => key.toLowerCase() === name);
+  return key === undefined ? undefined : object[key];
+}
+
+export function steamRoots(inventory) {
+  const defaults = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
+    .filter(Boolean).map(directory => join(directory, 'Steam'));
+  return new Set([...(inventory.steamPaths ?? []), ...defaults]);
+}
+
+async function steamLaunchOptions(inventory, steamId, appId) {
+  const active = inventory.steamActiveUser >>> 0;
+  const signedIn = /^\d{17}$/.test(steamId ?? '') ? BigInt(steamId) - 76561197960265728n : 0n;
+  const account = active || (signedIn > 0n && signedIn <= 0xffffffffn ? Number(signedIn) : 0);
+  if (!account) return '';
+  for (const steam of steamRoots(inventory)) {
+    let text;
+    try { text = await readFile(join(steam, 'userdata', String(account), 'config', 'localconfig.vdf'), 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue; throw error; }
+    const options = ['userlocalconfigstore', 'software', 'valve', 'steam', 'apps', appId, 'launchoptions']
+      .reduce(vdfGet, parseVdf(text));
+    return typeof options === 'string' ? options : '';
+  }
+  return '';
+}
+
+// Steam app options use Windows quoting. A run of backslashes is special only
+// when immediately followed by a quote.
+function windowsArguments(text) {
+  const args = [];
+  let argument = '', quoted = false, started = false;
+  for (const token of text.match(/\\*"|[ \t]+|[^"\\ \t]+|\\+/g) ?? []) {
+    if (token.endsWith('"')) {
+      started = true;
+      const slashes = token.length - 1;
+      argument += '\\'.repeat(Math.floor(slashes / 2));
+      if (slashes % 2) argument += '"';
+      else quoted = !quoted;
+    } else if (/^[ \t]/.test(token) && !quoted) {
+      if (started) args.push(argument);
+      argument = '';
+      started = false;
+    } else {
+      argument += token;
+      started = true;
+    }
+  }
+  if (started) args.push(argument);
+  return {args,quoted};
+}
+
+function contentOptions(args,quoted) {
+  let customHome = null, blocked = null;
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i].toLowerCase().split('=', 1)[0];
+    if (['-force_mods', '-mount', '-rpath', '-edit', '-preview'].includes(flag)) blocked ??= flag;
+    if (['-pure','-noworkshop'].includes(flag)&&args[i].includes('=')) blocked ??= flag;
+    if (flag === '-homedir') {
+      const value = args[i + 1];
+      if (customHome || args[i].includes('=') || !value || !/^(?:[a-z]:[\\/]|\\\\[^?.\\][^\\]*\\[^\\]+)/i.test(value) || /["%]/.test(value) || quoted) {
+        blocked ??= flag;
+      } else {
+        customHome = win32.normalize(value);
+        i++;
+      }
+    }
+  }
+  return { customHome, blocked };
+}
+
+export function gameLaunchOptions(text) {
+  const {args,quoted}=windowsArguments(text);
+  return contentOptions(args,quoted);
+}
+
+function canonicalGamePath(path) {
+  return path===null?null:win32.resolve(path).toLowerCase();
+}
+
+export function validateMultiplayerLaunch(commandLine,expectedHome) {
+  if(typeof commandLine!=='string'||!commandLine)throw Error('HeavyMP could not read the ETS2 launch options.');
+  const parsed=windowsArguments(commandLine);
+  const args=parsed.args.slice(1);
+  const {customHome,blocked}=contentOptions(args,parsed.quoted);
+  if(blocked)throw Error('ETS2 used a launch option incompatible with multiplayer: '+blocked+'.');
+  if(parsed.quoted||!['-pure','-noworkshop'].every(flag=>args.some(value=>value.toLowerCase()===flag))){
+    throw Error('ETS2 did not start with the multiplayer mod restrictions.');
+  }
+  if(canonicalGamePath(customHome)!==canonicalGamePath(expectedHome)){
+    throw Error('ETS2 started with a different game folder than Steam reported. Close ETS2 and retry.');
+  }
+}
+
+export async function verifyMultiplayerProcess(process,expectedHome) {
+  if(!Number.isInteger(process.pid)||process.pid<=0||!Number.isSafeInteger(process.created))throw Error('Invalid ETS2 launch process.');
+  const active=await ps("$game=Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $env:HEAVYMP_VERIFY_GAME_PID); if($game){@{created=([DateTimeOffset]$game.CreationDate).ToUnixTimeMilliseconds();command=$game.CommandLine} | ConvertTo-Json -Compress}",{HEAVYMP_VERIFY_GAME_PID:String(process.pid)});
+  if(active?.created!==process.created)throw Error('ETS2 closed while HeavyMP was checking its launch options.');
+  validateMultiplayerLaunch(active.command,expectedHome);
+}
+
+export async function detectGameHome(inventory, steamId, game) {
+  const storageName = game.storageName ?? 'Euro Truck Simulator 2';
+  const options = gameLaunchOptions(await steamLaunchOptions(inventory, steamId, game.steamAppId ?? '227300'));
+  return { ...options, path: join(options.customHome ?? inventory.documents, storageName) };
+}
+
+export async function verifyCustomHomeBridge(path,{relocatedCache=false}={}) {
+  const hash=createHash('sha256').update(await readFile(path)).digest('hex');
+  if(relocatedCache&&hash!==RELOCATABLE_CACHE_BRIDGE_SHA256){
+    throw Error('This HeavyMP bridge cannot load files from the selected cache drive. Update the launcher.');
+  }
+  if(![CUSTOM_HOME_BRIDGE_SHA256,RELOCATABLE_CACHE_BRIDGE_SHA256].includes(hash)){
+    throw Error('The installed HeavyMP bridge does not support custom ETS2 folders. Update HeavyMP to continue with your Steam settings.');
+  }
 }
 
 export function withoutTraffic(text) {
@@ -119,10 +238,8 @@ export async function inspectGame(root, required = null) {
   return { root: gameRoot, executable, version: info.version ?? '', requiredVersion: required, ...versionCompatibility(info.version ?? '', required) };
 }
 
-export async function detectGames(savedRoot, inventory = undefined, required = null) {
-  const data = inventory ?? await windowsInventory();
-  const steamPaths = new Set(data.steamPaths ?? []);
-  for (const prefix of [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]) if (prefix) steamPaths.add(join(prefix, 'Steam'));
+export async function steamLibraries(data) {
+  const steamPaths = steamRoots(data);
   const libraries = new Set(steamPaths);
   for (const steam of steamPaths) {
     try {
@@ -131,6 +248,10 @@ export async function detectGames(savedRoot, inventory = undefined, required = n
     } catch { /* Steam may be installed in another root. */ }
   }
   for (const drive of data.drives ?? []) libraries.add(join(drive, 'SteamLibrary'));
+  return libraries;
+}
+export async function detectGames(savedRoot, inventory = undefined, required = null) {
+  const libraries = await steamLibraries(inventory ?? await windowsInventory());
   const roots = new Set(savedRoot ? [savedRoot] : []);
   for (const library of libraries) {
     let installDir = 'Euro Truck Simulator 2';

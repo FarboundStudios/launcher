@@ -4,9 +4,12 @@
 //   native/build/heavymp-ui.dll          menus et interface en jeu
 //   native/build/WebView2Loader.dll      chargeur WebView2 de l'interface en jeu
 //   runtime/node.exe                     Node.js embarqué (service réseau)
-import { copyFile, mkdir, access } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, access, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CUSTOM_HOME_BRIDGE_SHA256 } from '../electron/game.mjs';
+import { ORIGINAL_BRIDGE_SHA256, prepareCacheCapableBridge } from './prepare-home-capable-bridge.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const source = process.argv[2] ? resolve(process.argv[2]) : null;
@@ -25,7 +28,13 @@ for (const [from, to] of files) {
   const output = join(root, ...to.split('/'));
   try { await access(input); } catch { console.error(`Introuvable : ${input}`); process.exit(1); }
   await mkdir(dirname(output), { recursive: true });
-  await copyFile(input, output);
+  const telemetry = from === 'native/build/heavymp-telemetry.dll' ? await readFile(input) : null;
+  if (telemetry && [ORIGINAL_BRIDGE_SHA256,CUSTOM_HOME_BRIDGE_SHA256].includes(createHash('sha256').update(telemetry).digest('hex'))) {
+    await writeFile(output, prepareCacheCapableBridge(telemetry));
+    console.log('Imported ETS2 1.62.3.3s bridge with custom game and cache folder support.');
+  } else {
+    await copyFile(input, output);
+  }
   console.log(`copié  ${to}`);
 }
-console.log('Binaires prêts (ils ne sont pas versionnés : voir .gitignore).');
+console.log('Binaires du launcher prêts.');

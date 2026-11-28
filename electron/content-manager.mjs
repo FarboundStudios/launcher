@@ -1,4 +1,4 @@
-import {mkdir,lstat,writeFile,rename,unlink,readFile,realpath,open} from 'node:fs/promises';
+import {mkdir,lstat,writeFile,rename,unlink,readFile,realpath,open,readdir} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
 import {join,relative,isAbsolute,resolve} from 'node:path';
 import {prepareContentObjects,validateContentCatalogIdentity} from './content.mjs';
@@ -16,6 +16,49 @@ async function regularDirectory(path){
  try{const s=await lstat(path);if(s.isSymbolicLink()||!s.isDirectory())throw Error('Invalid content directory.');}
  catch(e){if(e.code!=='ENOENT')throw e;await mkdir(path);}
 }
+async function isDirectory(path){
+ try{
+  const info=await lstat(path);
+  if(!info.isDirectory()||info.isSymbolicLink())throw Error('Invalid cache directory.');
+  return true;
+ }catch(e){if(e.code==='ENOENT')return false;throw e;}
+}
+async function readCacheJson(path,limit){
+ try{
+  const info=await lstat(path);
+  if(!info.isFile()||info.isSymbolicLink()||info.size>limit)throw Error('Invalid server cache file.');
+  return JSON.parse(await readFile(path,'utf8'));
+ }catch(e){if(e.code==='ENOENT')return null;throw e;}
+}
+function serverPaths(directory,serverId){
+ if(!serverPattern.test(serverId??''))throw Error('Invalid content server.');
+ const root=resolve(directory,'content'),servers=join(root,'servers'),server=join(servers,serverId);
+ return {root,servers,server};
+}
+async function readCacheState(directory,serverId){
+ const {root,servers,server}=serverPaths(directory,serverId);
+ for(const path of [root,servers,server])if(!await isDirectory(path))return null;
+ const pointer=join(server,'current.json');
+ const current=await readCacheJson(pointer,64*1024);
+ if(!current)return null;
+ const removed=current.removed??[];
+ if(current.schema!==CONTENT_SCHEMA||!digestPattern.test(current.revision??'')||!Array.isArray(removed)||removed.length>256||removed.some(value=>!digestPattern.test(value)))throw Error('Invalid server cache revision.');
+ const revisions=join(server,'revisions'),folder=join(revisions,current.revision);
+ if(!await isDirectory(revisions)||!await isDirectory(folder))throw Error('Server cache revision is missing.');
+ const catalog=await readCacheJson(join(folder,'manifest.json'),256*1024);
+ if(catalog?.serverId!==serverId||catalog.revision!==current.revision)throw Error('Server cache revision does not match the manifest.');
+ validateContentCatalogIdentity(catalog);
+ return {root,servers,server,pointer,folder,catalog,removed:new Set(removed)};
+}
+async function cachedObject(root,file){
+ const dir=join(root,'objects');
+ if(!await isDirectory(dir))return null;
+ const path=join(dir,file.sha256+'.scs');
+ try{
+  const info=await lstat(path);
+  return info.isFile()&&!info.isSymbolicLink()&&info.size===file.size?path:null;
+ }catch(e){if(e.code==='ENOENT')return null;throw e;}
+}
 async function atomicJson(path,value){
  const tmp=path+'.'+randomBytes(8).toString('hex')+'.tmp';
  try{await writeFile(tmp,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600});await rename(tmp,path);}
@@ -28,9 +71,27 @@ function catalogValue(content,serverId){
   packages:content.files.map((file,order)=>({order,name:file.name,size:file.size,sha256:file.sha256,object:'objects/'+file.sha256+'.scs'}))};
 }
 
+async function cleanSupersededFiles(directory,serverId,previous,catalog){
+ const retained=new Set(catalog.packages.map(file=>file.sha256));
+ for(const entry of await readdir(previous.servers,{withFileTypes:true})){
+  if(entry.name===serverId||!entry.isDirectory()||!serverPattern.test(entry.name))continue;
+  const other=await readCacheState(directory,entry.name);
+  for(const file of other?.catalog.packages??[]){
+   if(!other.removed.has(file.sha256))retained.add(file.sha256);
+  }
+ }
+ for(const file of previous.catalog.packages){
+  if(retained.has(file.sha256))continue;
+  const stale=await cachedObject(previous.root,file);
+  if(stale)await unlink(stale);
+  retained.add(file.sha256);
+ }
+}
+
 export async function stageServerContent(plan,{serverId,...options}){
  if(!serverPattern.test(serverId??''))throw Error('Invalid content server.');
- const content=await prepareContentObjects(plan,options);if(!content)return null;
+ const previous=plan?await readCacheState(options.directory,serverId):null;
+ const content=await prepareContentObjects(plan,{...options,removed:[...(previous?.removed??[])]});if(!content)return null;
  const servers=join(content.root,'servers');await regularDirectory(servers);
  const server=join(servers,serverId);await regularDirectory(server);
  const revisions=join(server,'revisions');await regularDirectory(revisions);
@@ -40,7 +101,61 @@ export async function stageServerContent(plan,{serverId,...options}){
  // The pointer is changed only after all objects are verified and the immutable
  // revision description has been written. A failed update keeps the old pointer.
  await atomicJson(join(server,'current.json'),{schema:CONTENT_SCHEMA,revision:content.revision});
+ if(options.download!==false&&previous&&previous.catalog.revision!==content.revision){
+  // An unreadable catalog may still reference the old files.
+  await cleanSupersededFiles(options.directory,serverId,previous,catalog).catch(()=>{});
+ }
  return {root:content.root,catalogPath,catalog};
+}
+
+export async function cachedContentRevision(directory,serverId){
+ try{
+  const cache=await listServerCache(directory,serverId);
+  return cache?.files.every(file=>file.cached)?cache.revision:null;
+ }catch{return null;}
+}
+
+export async function listServerCache(directory,serverId){
+ const state=await readCacheState(directory,serverId);
+ if(!state)return null;
+ const files=await Promise.all(state.catalog.packages.map(async file=>{
+  const available=Boolean(await cachedObject(state.root,file));
+  return {name:file.name,size:file.size,sha256:file.sha256,cached:available&&!state.removed.has(file.sha256),available};
+ }));
+ return {revision:state.catalog.revision,files};
+}
+
+export async function serverCacheFolder(directory,serverId){
+ const {root,servers,server}=serverPaths(directory,serverId);
+ for(const path of [root,servers,server])await regularDirectory(path);
+ return server;
+}
+
+export async function serverCacheFile(directory,serverId,digest){
+ const state=await readCacheState(directory,serverId);
+ const file=state?.catalog.packages.find(item=>item.sha256===digest);
+ return file&&!state.removed.has(digest)?cachedObject(state.root,file):null;
+}
+
+export async function removeServerCacheFile(directory,serverId,digest){
+ const state=await readCacheState(directory,serverId);
+ const file=state?.catalog.packages.find(item=>item.sha256===digest);
+ if(!file)throw Error('This file is not in the server cache.');
+ const path=state.removed.has(digest)?null:await cachedObject(state.root,file);
+ if(!path)return {keptShared:false};
+ let keptShared=false;
+ for(const entry of await readdir(state.servers,{withFileTypes:true})){
+  if(entry.name===serverId||!entry.isDirectory()||!serverPattern.test(entry.name))continue;
+  const other=await readCacheState(directory,entry.name);
+  if(other&&!other.removed.has(digest)&&other.catalog.packages.some(item=>item.sha256===digest)){
+   keptShared=true;
+   break;
+  }
+ }
+ if(!keptShared)await unlink(path);
+ state.removed.add(digest);
+ await atomicJson(state.pointer,{schema:CONTENT_SCHEMA,revision:state.catalog.revision,removed:[...state.removed]});
+ return {keptShared};
 }
 
 export async function verifyContentCatalog(root,catalog){
@@ -61,7 +176,7 @@ export async function verifyContentCatalog(root,catalog){
    const h=createHash('sha256');for await(const chunk of file.createReadStream({autoClose:false}))h.update(chunk);
    if(h.digest('hex')!==p.sha256)throw Error('Content checksum mismatch.');
   }finally{await file.close();}
-  files.push({order,path:actual,sha256:p.sha256,size:p.size});
+  files.push({order,name:p.name,path:actual,sha256:p.sha256,size:p.size});
  }
  return files;
 }

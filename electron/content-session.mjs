@@ -13,11 +13,33 @@ const failures={112:'Could not verify local recovery for missing vehicles and tr
 async function hash(path){const h=createHash('sha256');for await(const b of createReadStream(path))h.update(b);return h.digest('hex');}
 async function safeExchange(path){try{if((await lstat(path)).isSymbolicLink())throw Error('Invalid content session file.');}catch(e){if(e.code!=='ENOENT')throw e;}}
 
-export async function prepareContentSession(staged,{directory,executable,launcherPid=process.pid,now=Date.now,hashExecutable=hash,starterCareer=false}={}){
+export function orderedContent(required, groups) {
+ const known=new Set(required.map(file=>file.sha256));
+ const available=new Set(required.map(file=>file.name));
+ const buckets=new Map();
+ for(const group of groups){
+  const anchor=available.has(group.after)?group.after:null;
+  const files=buckets.get(anchor)??[];
+  files.push(...group.files);
+  buckets.set(anchor,files);
+ }
+ let optionalCount=0;
+ const optionalAt=anchor=>(buckets.get(anchor)??[]).filter(file=>{
+  if(known.has(file.sha256))return false;
+  known.add(file.sha256);optionalCount++;return true;
+ });
+ const files=[...optionalAt(null),...required.flatMap(file=>[file,...optionalAt(file.name)])];
+ return {files,optionalCount};
+}
+
+export async function prepareContentSession(staged,{directory,executable,launcherPid=process.pid,now=Date.now,hashExecutable=hash,starterCareer=false,optionalFiles=[],optionalGroups=[]}={}){
  if(await hashExecutable(executable)!==CONTENT_EXECUTABLE_SHA256)throw Error('The content manager requires the supported official ETS2 1.62.3.3s executable.');
  if(starterCareer&&(!staged?.catalog.module||staged.catalog.module==='europe'))throw Error('Starter funds require a standalone map.');
- const files=staged?await verifyContentCatalog(staged.root,staged.catalog):[];
- const probes=await contentReadProbes(files,staged?.catalog.module);
+ const required=staged?await verifyContentCatalog(staged.root,staged.catalog):[];
+ const probes=await contentReadProbes(required,staged?.catalog.module);
+ // Native mounting assigns higher priority to later archives.
+ const {files,optionalCount}=orderedContent(required,[{after:null,files:optionalFiles},...optionalGroups]);
+ if(files.length>256)throw Error('Too many mod archives for this session. Select fewer optional mods.');
  const nonce=randomBytes(16),b=Buffer.alloc(128+files.length*40+probes.reduce((sum,p)=>sum+44+Buffer.byteLength(p.path),0));
  b.write('HMCT');b.writeUInt32LE(2,4);b.writeUInt32LE(launcherPid,12);
  nonce.copy(b,32);Buffer.from(staged?.catalog.revision??'0'.repeat(64),'hex').copy(b,48);
@@ -36,6 +58,7 @@ export async function prepareContentSession(staged,{directory,executable,launche
  try{await publish();}catch(e){await cleanup();throw e;}
  return {
   arguments:[...CONTENT_GAME_ARGUMENTS,...(staged?.catalog.module&&staged.catalog.module!=='europe'?[STANDALONE_LOG_ARGUMENT]:[])],
+  optionalCount,
   logSession:nonce.toString('hex'),
   // Steam can take minutes to create the process. Keep the short native lease
   // fresh while waiting, without granting a long-lived/replayable request.
@@ -64,7 +87,7 @@ export async function prepareContentSession(staged,{directory,executable,launche
   },
   async wait({isAlive,wait=ms=>new Promise(r=>setTimeout(r,ms)),timeout=300000,progress=()=>{}}={}){
    if(!claimed)throw Error('Session de contenu sans processus ETS2.');
-   const started=now();let renewed=started,checked=started-2000;progress('Loading server content · single-player mods disabled…');
+   const started=now();let renewed=started,checked=started-2000;progress(optionalCount?'Loading server content and optional mods…':'Loading server content · single-player mods disabled…');
    while(now()-started<timeout){
     if(isAlive&&now()-checked>=2000){checked=now();if(!await isAlive())throw Error('ETS2 closed while loading server content.');}
     if(now()-renewed>=10000){await publish();renewed=now();}
