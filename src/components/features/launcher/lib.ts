@@ -25,6 +25,13 @@ export type ServerPage = {
   traffic: boolean | null;
 };
 
+export type CareerChoice = {
+  token: string;
+  careers: { name: string; location: "Steam Cloud" | "Local" | null }[];
+  preferredIndex: number;
+};
+export type CareerSelection = number | "shared" | null;
+
 /** State sent by the Electron application (see launcher/main.mjs, state()). */
 export type LauncherState = {
   game?: { version?: string; root?: string; compatible?: boolean; requiredVersion?: string } | null;
@@ -34,6 +41,7 @@ export type LauncherState = {
   autoServerUpdates?: boolean;
   sessionReady?: boolean;
   serverContent?: ServerContentProgress | null;
+  careerChoice?: CareerChoice | null;
   phase?: string;
   error?: string;
   network?: { connected?: boolean; error?: string; pingMs?: number; announcement?: string | null };
@@ -106,6 +114,7 @@ export type Bridge = {
   selectServer(id: string, interactive?: boolean): Promise<Result>;
   prepareServer(id: string, download: boolean): Promise<Result>;
   launch(): Promise<Result>;
+  respondCareer(token: string, selection: CareerSelection): Promise<boolean>;
   update(command: "check" | "install" | "download"): Promise<Result>;
   autoUpdate(category: "autoLauncherUpdates" | "autoServerUpdates", enabled: boolean): Promise<Result>;
   windowControl(action: "minimize" | "toggleMaximize" | "close"): Promise<unknown>;

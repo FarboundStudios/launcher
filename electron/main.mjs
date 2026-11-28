@@ -7,6 +7,7 @@ import {cacheBase,cacheFolderLabel,moveServerCache} from './cache-location.mjs';
 import {createLauncherUpdater,launcherUpdatesEnabled} from './launcher-updater.mjs';
 import {prepareContentSession} from './content-session.mjs';
 import {chooseOptionalProfile,resolveOptionalMods} from './optional-mods.mjs';
+import {createCareerPicker} from './career-picker.mjs';
 import { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } from 'electron';
 import { readFile, writeFile, mkdir, access, appendFile } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
@@ -73,9 +74,10 @@ function checkSavedServer(id){
  if(!server)throw Error('This server is not in your list.');
  return server;
 }
+const careerPicker = createCareerPicker();
 const state = () => ({ launcher: { version: launcherVersion, releasesUrl, autoUpdateSupported:Boolean(updater) }, update: updater?.status() ?? null,
   autoLauncherUpdates:launcherUpdatesEnabled(preferences),autoServerUpdates:preferences.autoServerUpdates===true,
-  account, updateRequired, game, running, busy, phase, sessionReady, serverContent, error: scrub(error), config: publicConfig(), network: lastStatus ? {
+  account, updateRequired, game, running, busy, phase, sessionReady, serverContent, careerChoice: careerPicker.current(), error: scrub(error), config: publicConfig(), network: lastStatus ? {
   connected: lastStatus.connected, mapReady:lastStatus.mapReady??null, telemetry: lastStatus.telemetry, pingMs: lastStatus.pingMs, diagnostics:lastStatus.network??null,
   announcement: lastStatus.connected ? lastStatus.chat?.findLast(message=>message.system===true&&/^\[(?:Announcement|Annonce)\] /.test(message.text))?.text.replace(/^\[(?:Announcement|Annonce)\] /,'') : null,
   players: lastStatus.playerCount??lastStatus.players.length, error: scrub(lastStatus.error), renderer: lastStatus.renderer, appearance: lastStatus.appearance, trailerAppearance:lastStatus.trailerAppearance,
@@ -273,6 +275,11 @@ else {
     title: 'HeavyMP Launcher', backgroundColor: '#090a0f', show: false,
     webPreferences: { preload: join(sourceDirectory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: !app.isPackaged } });
   secureWindow(window, trust.allowNavigation, true);
+  window.on('closed', () => careerPicker.cancel());
+  window.webContents.on('render-process-gone', () => careerPicker.cancel());
+  window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) careerPicker.cancel();
+  });
   settings = await loadSettings(userDirectory);
   identityStore = await createStore(userDirectory);
   account = localAccount();
@@ -462,6 +469,12 @@ else {
     if (!trusted(event)) throw new Error('Action not allowed.');
     return state();
   });
+  ipcMain.handle('launcher:career:respond', (event, token, selection) => {
+    if (!trusted(event)) throw new Error('Action not allowed.');
+    const accepted = careerPicker.answer(token, selection);
+    if (accepted) publish();
+    return accepted;
+  });
   ipcMain.handle('launcher:detect', event => action(event, detect));
   ipcMain.handle('launcher:chooseGame', event => action(event, async () => {
     const selection = await dialog.showOpenDialog(window, { title: 'Choose the Euro Truck Simulator 2 folder', properties: ['openDirectory'] });
@@ -535,7 +548,13 @@ else {
     let optionalGroups=[],skippedOptional=[],optionalProfileFound=true,optionalProfile=null;
     if(policy.allowOptionalMods&&optionalOrder?.slots.length){
       const progress=value=>{phase=value;publish();};
-      const choice=await chooseOptionalProfile({dialog,window,home:gameHome.path});
+      const choice=await chooseOptionalProfile({home:gameHome.path,choose(careers,preferredIndex){
+        if(window.isDestroyed()||!trusted(event)||window.webContents.isLoadingMainFrame())return null;
+        const answer=careerPicker.request(careers,preferredIndex);
+        phase='Choose an ETS2 career';
+        publish();
+        return answer;
+      }});
       if(choice.cancelled){phase='Launch cancelled';return {launched:false};}
       if(choice.profile){
         const result=await trace.step('content.optional',()=>resolveOptionalMods({
@@ -643,7 +662,7 @@ else {
   let quitting=false;
   app.on('before-quit', event => {
     if(quitting)return;event.preventDefault();quitting=true;
-    clearInterval(polling);stopMapWatch();client?.close().catch(()=>{});
+    careerPicker.cancel();clearInterval(polling);stopMapWatch();client?.close().catch(()=>{});
     restoreStoppedProfiles().catch(()=>{}).finally(()=>app.quit());
   });
 }

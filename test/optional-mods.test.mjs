@@ -243,10 +243,14 @@ test('Play fills optional slots only from the current profile and preserves serv
   assert.equal(optionalCount,2);
   assert.equal(middle.sha256,createHash('sha256').update(await readFile(join(local,'season-spring.scs'))).digest('hex'));
   assert.equal((await resolveOptionalMods({...request,slots:[]})).groups.length,0);
-  const choice=await chooseOptionalProfile({window:null,home,dialog:{async showMessageBox(_window,options){
-    assert.equal(options.buttons[options.defaultId],'AA');
-    return {response:options.buttons.indexOf('BB')};
-  }}});
+  const choice=await chooseOptionalProfile({home,choose(careers,preferred){
+    assert.equal(careers[preferred].name,'AA');
+    assert.deepEqual(careers.map(career=>career.name),['AA','BB']);
+    assert.ok(careers.every(career=>Object.keys(career).sort().join(',')==='location,name'));
+    return careers.findIndex(career=>career.name==='BB');
+  }});
+  assert.deepEqual(await chooseOptionalProfile({home,choose:()=>null}),{cancelled:true});
+  assert.deepEqual(await chooseOptionalProfile({home,choose:()=>'shared'}),{profile:null,withoutOptional:true});
   const different=await resolveOptionalMods({...request,profileKey:choice.profile.key});
   assert.deepEqual(different.groups,[{after:'map.scs',files:[{
     size:(await lstat(join(local,'season-autumn.scs'))).size,
