@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Request Windows administrator access when opening the installed or portable launcher so HeavyMP can install its ETS2 plugin in protected game folders.
+
 - Allow player-installed optional mod archives up to 10 GiB.
 - Use a launcher-themed ETS2 career picker with a scrollable career list, keyboard selection, and a shared-mods-only option.
 

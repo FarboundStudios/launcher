@@ -26,7 +26,7 @@ module.exports = {
   ],
   asar: true,
   protocols: [{ name: 'HeavyMP', schemes: ['heavymp'] }],
-  win: { target: ['nsis'], icon: 'build/icon.png' },
+  win: { target: ['nsis'], icon: 'build/icon.png', requestedExecutionLevel: 'requireAdministrator' },
   nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, deleteAppDataOnUninstall: false },
-  portable: { artifactName: 'HeavyMP-Launcher-Portable-${version}.${ext}' },
+  portable: { artifactName: 'HeavyMP-Launcher-Portable-${version}.${ext}', requestExecutionLevel: 'admin' },
 };
