@@ -8,7 +8,9 @@ import {MAX_MOD_METADATA, modEntryPath, optionalArchiveMetadata} from './optiona
 import {steamLibraries} from './game.mjs';
 import {decodeProfile, profileFromGameLog, profileMods} from './profile-mods.mjs';
 
-const MAX_ADDON_BYTES = 8 * 1024 ** 3;
+const MAX_OPTIONAL_ARCHIVE_GIB = 10;
+const MAX_OPTIONAL_ARCHIVE_BYTES = MAX_OPTIONAL_ARCHIVE_GIB * 1024 ** 3;
+const archiveSelectionError = `Choose a regular .scs or .zip mod file up to ${MAX_OPTIONAL_ARCHIVE_GIB} GiB.`;
 const archiveName = /\.(?:scs|zip)$/i;
 const decode = bytes => new TextDecoder('utf8', {fatal: true}).decode(bytes);
 const missing = error => {
@@ -106,7 +108,7 @@ async function directoryArchive(source, target) {
       if (stat.isDirectory()) await add(file, name + '/');
       else if (stat.isFile()) {
         bytes += stat.size;
-        if (bytes > MAX_ADDON_BYTES) throw Error('The mod is larger than 8 GiB.');
+        if (bytes > MAX_OPTIONAL_ARCHIVE_BYTES) throw Error(`The mod is larger than ${MAX_OPTIONAL_ARCHIVE_GIB} GiB.`);
         zip.addFile(file, name, {compress: false});
       } else throw Error('The mod contains a link or a special file.');
     }
@@ -164,13 +166,14 @@ async function storePackage(source, temp, objects, {expectManifest, gameRoot, ga
   const stat = await lstat(source);
   if (stat.isDirectory()) await directoryArchive(source, temp);
   else {
-    if (!stat.isFile() || !archiveName.test(source) || stat.size > MAX_ADDON_BYTES) {
-      throw Error('Choose a regular .scs or .zip mod file up to 8 GiB.');
+    if (!stat.isFile() || !archiveName.test(source) || stat.size > MAX_OPTIONAL_ARCHIVE_BYTES) {
+      throw Error(archiveSelectionError);
     }
     await copyFile(source, temp, constants.COPYFILE_EXCL);
   }
   const {size} = await lstat(temp);
-  if (size < 22 || size > MAX_ADDON_BYTES) throw Error('Invalid mod archive size.');
+  if (size < 22) throw Error('Invalid mod archive size.');
+  if (size > MAX_OPTIONAL_ARCHIVE_BYTES) throw Error(`The packaged mod is larger than ${MAX_OPTIONAL_ARCHIVE_GIB} GiB.`);
   const manifest = await optionalArchiveMetadata(temp, {expectManifest});
   if (manifest) await requireOptional(manifest, gameVersion, gameRoot);
   const hash = createHash('sha256');
@@ -217,7 +220,7 @@ export async function stageOptionalMod(selected, {directory, gameRoot, gameVersi
   const original=await lstat(source,{bigint:true});
   let record;
   if(original.isFile()){
-    if(!archiveName.test(source)||original.size>BigInt(MAX_ADDON_BYTES))throw Error('Choose a regular .scs or .zip mod file up to 8 GiB.');
+    if(!archiveName.test(source)||original.size>BigInt(MAX_OPTIONAL_ARCHIVE_BYTES))throw Error(archiveSelectionError);
     record=await optionalCacheRecord(content,source).catch(()=>null);
     const cached=record?await reuseOptional(record,fileStamp(original),objects,gameVersion,gameRoot):null;
     if(cached&&fileStamp(await lstat(source,{bigint:true}))===fileStamp(original)){

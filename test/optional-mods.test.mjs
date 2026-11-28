@@ -72,6 +72,19 @@ test('Workshop selection uses the installed game version and supports folders an
   assert.equal((await stageOptionalMod(item, context)).files.length, 2);
 });
 
+test('an optional Workshop folder can be staged with its stored manifest', { timeout: 5000 }, async t => {
+  const context = await fixture(t);
+  const item = join(context.directory, '123456789');
+  const universal = join(item, 'universal');
+  await mkdir(join(universal, 'def'), {recursive: true});
+  await writeFile(join(item, 'versions.sii'), 'SiiNunit\n{\npackage_version_info : .universal { package_name: "universal" }\n}');
+  await writeFile(join(universal, 'manifest.sii'), manifest());
+  await writeFile(join(universal, 'def', 'weather.sii'), 'weather');
+  const {files} = await stageOptionalMod(item, context);
+  assert.equal(files.length, 1);
+  assert.equal((await lstat(join(context.directory, 'content', 'objects', files[0].sha256 + '.scs'))).size, files[0].size);
+});
+
 test('native request keeps the server revision and mounts optional archives before required archives', async t => {
   const context = await fixture(t);
   const path = join(context.directory, 'optional.zip');

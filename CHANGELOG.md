@@ -14,6 +14,7 @@
 
 ### Changed
 
+- Allow player-installed optional mod archives up to 10 GiB.
 - Use a launcher-themed ETS2 career picker with a scrollable career list, keyboard selection, and a shared-mods-only option.
 
 - Reuse valid cached archives and remove superseded files after a successful server update when no other cached server needs them.
