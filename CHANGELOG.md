@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.5 - 2026-12-04
 
 ### Added
 
+- The local status (`http://127.0.0.1:34062/events`) names the joined server, for local tools. See `docs/player-info.md`.
 - Show the launcher version in the title bar and enable automatic launcher updates by default for the Windows installer build using its configured GitHub Releases repository.
 - Add an option to automatically download verified files for the selected server.
 
