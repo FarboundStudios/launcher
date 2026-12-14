@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {CUSTOM_HOME_BRIDGE_SHA256,RELOCATABLE_CACHE_BRIDGE_SHA256} from '../electron/game.mjs';
+import {CUSTOM_HOME_BRIDGE_SHA256,RELOCATABLE_CACHE_BRIDGE_SHA256,SOURCE_BRIDGE_SHA256} from '../electron/game.mjs';
 
 export const ORIGINAL_BRIDGE_SHA256='47080223fc89476c56f13ce2c30016ac1afffda5e68b30f2a635959c3962d310';
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -24,7 +24,7 @@ export function prepareHomeCapableBridge(original){
 
 export function prepareCacheCapableBridge(original){
  const inputHash=sha256(original);
- if(inputHash===RELOCATABLE_CACHE_BRIDGE_SHA256)return Buffer.from(original);
+ if(inputHash===RELOCATABLE_CACHE_BRIDGE_SHA256||inputHash===SOURCE_BRIDGE_SHA256)return Buffer.from(original);
  if(![ORIGINAL_BRIDGE_SHA256,CUSTOM_HOME_BRIDGE_SHA256].includes(inputHash))throw Error('Unexpected ETS2 release bridge.');
  const result=inputHash===ORIGINAL_BRIDGE_SHA256?prepareHomeCapableBridge(original):Buffer.from(original);
  const check=0x23485;

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.6 - 2026-12-15
+
+### Added
+
+- Support the server `DEV_TOOLS` setting (HVMP Server 1.1.2): the ETS2 console and developer keys are allowed or blocked while you are connected, and your own settings are restored afterwards.
+
+### Changed
+
+- Smoother motion of other players' vehicles, to reduce short stutters.
+
+### Fixed
+
+- Other players' trucks now draw their shadow in sunlight.
+- AI traffic collisions now apply to every connected player, not only the player supplying the traffic.
+
 ## 1.0.5 - 2026-12-04
 
 ### Added
