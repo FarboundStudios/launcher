@@ -7,7 +7,7 @@ export const CONTENT_SCHEMA=1;
 // Addresses/ABI are implemented in native/heavymp_content.cpp and restricted to
 // this exact binary. A successful native receipt is still required each launch.
 export const CONTENT_ADAPTERS=Object.freeze({
- '055ec5343d53bd427de54b06eca74937f0d348dbb0c5d71862edddcf45e2db66':Object.freeze({id:'ets2-1.62.3.3s-direct-v1',receiptRequired:true})
+ 'a94f930a4321ec4f1e984e4550b72667af50e8ae0a0cb9057c22dfa69755c485':Object.freeze({id:'ets2-1.62.4.2-direct-v1',receiptRequired:true})
 });
 const serverPattern=/^[a-z0-9_-]{1,32}$/;
 const digestPattern=/^[a-f0-9]{64}$/;

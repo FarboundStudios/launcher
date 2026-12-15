@@ -12,7 +12,7 @@ export const CUSTOM_HOME_BRIDGE_SHA256='e5e43df0ba66f87f8f0d5cf2e917cbdffdfba8b7
 export const RELOCATABLE_CACHE_BRIDGE_SHA256='d4983fdd7a2d63c722a94ef5799ef98e802cd782e61f7cb71b33ec5f3abfa299';
 // Built from the telemetry source, which supports custom game and cache folders
 // without binary adaptation. Update after every rebuild of the DLL.
-export const SOURCE_BRIDGE_SHA256='cf219689db5169d850f138841a1fd56f0d1e8b533ebc08b3ce5e9aa7a029ba40';
+export const SOURCE_BRIDGE_SHA256='a07811fb24c589b24ffc0234f7fc56b52e499d2cffc91e97342994971ae1bf5f';
 const execute = promisify(execFile);
 const ps = async (script, env = {}) => {
   const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+script],

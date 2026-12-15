@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {verifyContentCatalog} from './content-manager.mjs';
 import {contentReadProbes} from './content-probes.mjs';
 
-export const CONTENT_EXECUTABLE_SHA256='055ec5343d53bd427de54b06eca74937f0d348dbb0c5d71862edddcf45e2db66';
+export const CONTENT_EXECUTABLE_SHA256='a94f930a4321ec4f1e984e4550b72667af50e8ae0a0cb9057c22dfa69755c485';
 export const CONTENT_GAME_ARGUMENTS=Object.freeze(['-pure','-noworkshop','-nointro']);
 export const STANDALONE_LOG_ARGUMENT='-unlimitedlog';
 const failures={112:'Could not verify local recovery for missing vehicles and trailers. Check game.log.txt.',111:'The multiplayer menu could not be loaded or verified.',101:'Version ou empreinte ETS2 non reconnue.',102:'Options de lancement incompatibles avec l’exclusion des mods solo.',103:'Multiplayer file missing, modified or inaccessible.',104:'ETS2 n’a pas pu ouvrir une archive du serveur.',105:'ETS2 n’a pas pu monter une archive the multiplayer plugin.',106:'Another plugin has modified the ETS2 content mount function.',107:'Invalid content request.',108:'The launcher timed out while attaching to ETS2.',109:'Internal error while mounting content.'};
@@ -33,7 +33,7 @@ export function orderedContent(required, groups) {
 }
 
 export async function prepareContentSession(staged,{directory,executable,launcherPid=process.pid,now=Date.now,hashExecutable=hash,starterCareer=false,optionalFiles=[],optionalGroups=[]}={}){
- if(await hashExecutable(executable)!==CONTENT_EXECUTABLE_SHA256)throw Error('The content manager requires the supported official ETS2 1.62.3.3s executable.');
+ if(await hashExecutable(executable)!==CONTENT_EXECUTABLE_SHA256)throw Error('The content manager requires the supported official ETS2 1.62.4.2 executable.');
  if(starterCareer&&(!staged?.catalog.module||staged.catalog.module==='europe'))throw Error('Starter funds require a standalone map.');
  const required=staged?await verifyContentCatalog(staged.root,staged.catalog):[];
  const probes=await contentReadProbes(required,staged?.catalog.module);

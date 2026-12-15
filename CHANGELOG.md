@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7 - 2026-12-15
+
+### Changed
+
+- Support Euro Truck Simulator 2 **1.62.4.2**. Servers must run HVMP Server 1.1.3 or later; a launcher for 1.62.4.2 does not join servers still on 1.62.3.3s.
+
 ## 1.0.6 - 2026-12-15
 
 ### Added

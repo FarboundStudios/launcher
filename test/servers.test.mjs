@@ -11,7 +11,7 @@ import { describeOptionalOrder } from '../payload/server/shared/optional-order.m
 
 const description = (over = {}) => ({
   schema: 1, service: 'HeavyMP', edition: 'community', id: 'community', name: 'HeavyMP Community Server', status: 'running', online: true,
-  serverVersion: '0.7.0', gameVersion: '1.62.3.3s', protocol: 1, playerCount: 7, maxPlayers: 64, map: null, collisions:true, traffic:false,
+  serverVersion: '0.7.0', gameVersion: '1.62.4.2', protocol: 1, playerCount: 7, maxPlayers: 64, map: null, collisions:true, traffic:false,
   connection: { auth: 'guest', room: 'HeavyMP', transport: 'websocket', path: '/heavymp' },
   endpoints: { health: '/health', players: '/players', manifest: '/content/manifest' }, ...over,
 });
@@ -75,7 +75,7 @@ test('two servers on one PC are listed by port and use their own playable connec
 test('server pages read the selected origin’s settings and optional slots, highest priority first', async () => {
   const first = 'http://127.0.0.1:30007';
   const second = 'http://127.0.0.1:30008';
-  const map={schema:1,id:'heavymap',version:'1.0',gameVersion:'1.62.3.3s',module:'europe',requiredDlcs:[],files:[
+  const map={schema:1,id:'heavymap',version:'1.0',gameVersion:'1.62.4.2',module:'europe',requiredDlcs:[],files:[
     {name:'base.scs',size:22,sha256:'a'.repeat(64),url:'/content/files/base.scs'},
     {name:'patch.scs',size:22,sha256:'b'.repeat(64),url:'/content/files/patch.scs'},
   ]};
@@ -162,7 +162,7 @@ test('probeServer : état du serveur lu par la découverte (version sans le « s
   assert.equal(server.online, true);
   assert.equal(server.playerCount, 7);
   assert.equal(server.maxPlayers, 64);
-  assert.equal(server.gameVersion, '1.62.3.3');
+  assert.equal(server.gameVersion, '1.62.4.2');
   assert.equal((await probeServer({ address: 'https://eu1.exemple.fr', name: 'Chez moi' }, discover)).name, 'Chez moi');
 });
 

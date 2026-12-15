@@ -19,7 +19,7 @@ import {cacheBase,cacheFolderLabel,moveServerCache} from '../electron/cache-loca
 import {mapRevision} from '../payload/server/shared/content.mjs';
 import {describeOptionalOrder} from '../payload/server/shared/optional-order.mjs';
 
-const gameVersion = '1.62.3.3s';
+const gameVersion = '1.62.4.2';
 const manifest = (optional = 'true') => 'SiiNunit\n{\nmod_package : .mod {\nmp_mod_optional: ' + optional + '\n}\n}';
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'heavymp-optional-'));
