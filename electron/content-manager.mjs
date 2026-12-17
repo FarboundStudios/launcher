@@ -7,7 +7,9 @@ export const CONTENT_SCHEMA=1;
 // Addresses/ABI are implemented in native/heavymp_content.cpp and restricted to
 // this exact binary. A successful native receipt is still required each launch.
 export const CONTENT_ADAPTERS=Object.freeze({
- 'a94f930a4321ec4f1e984e4550b72667af50e8ae0a0cb9057c22dfa69755c485':Object.freeze({id:'ets2-1.62.4.2-direct-v1',receiptRequired:true})
+ 'a94f930a4321ec4f1e984e4550b72667af50e8ae0a0cb9057c22dfa69755c485':Object.freeze({id:'ets2-1.62.4.2-direct-v1',receiptRequired:true}),
+ // American Truck Simulator 1.62.3.2 (beta): same engine, addresses translated in the native plugin.
+ '5b464cd13bfe4a1602de1bb9fdad8ef23f2b7a371ae48e9bfcb3634f326291c0':Object.freeze({id:'ats-1.62.3.2-direct-v1',receiptRequired:true})
 });
 const serverPattern=/^[a-z0-9_-]{1,32}$/;
 const digestPattern=/^[a-f0-9]{64}$/;

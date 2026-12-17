@@ -11,15 +11,16 @@ import type { Srv } from "./lib";
 
 const PATREON = "#DE8F34";
 const RANK = { OFFICIAL: 0, PARTNER: 1, COMMUNITY: 2 } as const;
-type Filter = "ALL" | Srv["category"];
+type Filter = "ALL" | Srv["category"] | Srv["game"];
 type Sort = "DEFAULT" | "POPULAR" | "REGULAR";
-const FILTERS: [Filter, string][] = [["ALL", "All"], ["OFFICIAL", "Official"], ["PARTNER", "Partners"], ["COMMUNITY", "Community"]];
+const FILTERS: [Filter, string][] = [["ALL", "All"], ["OFFICIAL", "Official"], ["PARTNER", "Partners"], ["COMMUNITY", "Community"], ["ETS2", "ETS2"], ["ATS", "ATS"]];
 const SORTS: [Sort, string][] = [["DEFAULT", "Recommended"], ["POPULAR", "Popular"], ["REGULAR", "Regular"]];
 const CATEGORY_LABEL = { OFFICIAL: "Official", PARTNER: "Partner", COMMUNITY: "Community" } as const;
 
 function Badges({ s }: { s: Srv }) {
   return (
     <>
+      <Chip size="xs" tone={s.game === "ATS" ? "warning" : "primary"}>{s.game}</Chip>
       {s.outdated && <Chip size="xs" tone="error">Outdated version</Chip>}
       {s.restricted && <Chip size="xs" tone="neutral">Private</Chip>}
       {s.patreon ? (
@@ -196,7 +197,7 @@ export function ServersView() {
       : sort === "REGULAR" ? [...base].sort((a, b) => (b.regularity ?? 0) - (a.regularity ?? 0) || (b.popularity ?? 0) - (a.popularity ?? 0))
       : base;
     const text = search.trim().toLowerCase();
-    return ranked.filter((s) => (filter === "ALL" || s.category === filter) && (!text || [s.name, s.map, s.game, s.summary].some((f) => String(f ?? "").toLowerCase().includes(text))));
+    return ranked.filter((s) => (filter === "ALL" || s.category === filter || s.game === filter) && (!text || [s.name, s.map, s.game, s.summary].some((f) => String(f ?? "").toLowerCase().includes(text))));
   }, [base, filter, sort, search]);
 
   const chip = (active: boolean) =>

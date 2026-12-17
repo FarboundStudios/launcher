@@ -8,11 +8,22 @@ import { isLoopback } from './config.mjs';
 export const MAX_EXTRA_SERVERS = 20;
 
 /** Serveurs proposés d'office : ajoutés une fois à la liste du joueur, qui peut les retirer (ils ne reviennent pas ensuite). */
-export const DEFAULT_SERVERS = [{ address: 'https://demo.heavymp.com', name: 'Demo HeavyMP' }];
+export const DEFAULT_SERVERS = [
+  { address: 'https://demo.heavymp.com', name: 'ETS2 Demo HeavyMP' },
+  { address: 'https://ats-demo.heavymp.com', name: 'ATS Demo HeavyMP' },
+];
+
+/** Ancien nom du serveur de démonstration, renommé pour le distinguer de la démo ATS. */
+const RENAMED = new Map([['Demo HeavyMP', 'ETS2 Demo HeavyMP'], ['Demo ATS HeavyMP', 'ATS Demo HeavyMP']]);
 
 /** Réglages lus sur le disque → liste du joueur, avec les serveurs d'office tant qu'il n'a pas encore enregistré sa liste. */
 export function withDefaultServers(value) {
-  if (value?.defaultsAdded === true) return cleanSettings(value);
+  if (value?.defaultsAdded === true) {
+    const clean = cleanSettings(value);
+    // defaultsVersion 2 : la démo ATS est proposée une fois aux joueurs qui ont déjà enregistré leur liste.
+    const added = value.defaultsVersion >= 2 ? [] : DEFAULT_SERVERS.slice(1).filter(server => !clean.extraServers.some(item => item.address === server.address));
+    return { extraServers: [...clean.extraServers, ...added].map(server => (DEFAULT_SERVERS.some(item => item.address === server.address) && RENAMED.has(server.name) ? { ...server, name: RENAMED.get(server.name) } : server)) };
+  }
   const own = cleanSettings(value).extraServers;
   const missing = DEFAULT_SERVERS.filter(server => !own.some(item => item.address === server.address));
   return cleanSettings({ extraServers: [...missing, ...own] });
@@ -53,6 +64,6 @@ export async function loadSettings(directory) {
 
 export async function saveSettings(directory, settings) {
   const clean = cleanSettings(settings);
-  await writeFile(join(directory, 'settings.json'), JSON.stringify({ ...clean, defaultsAdded: true }, null, 2), { mode: 0o600 });
+  await writeFile(join(directory, 'settings.json'), JSON.stringify({ ...clean, defaultsAdded: true, defaultsVersion: 2 }, null, 2), { mode: 0o600 });
   return clean;
 }

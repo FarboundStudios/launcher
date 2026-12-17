@@ -29,7 +29,7 @@ export function createNetworkClient(config, { executable, worker, logFile, ticke
     // La sortie d'erreur est conservée (quelques Ko) : c'est elle qui dit POURQUOI le service s'est fermé.
     const child = spawn(executable, [worker], {
       windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '' }
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '', GAME: config?.game ?? 'ets2' }
     });
     const events = new EventEmitter();
     let ready = false, closing = false, stderr = '', settled = false;

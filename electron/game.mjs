@@ -7,12 +7,15 @@ import { createHash } from 'node:crypto';
 import { LEGACY_PLUGIN_FILES } from './migration.mjs';
 const protocolPath=import.meta.url.includes('/app.asar/')?join(process.resourcesPath,'payload','server', 'shared','protocol.mjs'):resolve(dirname(fileURLToPath(import.meta.url)),'..','payload','server','shared','protocol.mjs');
 const {GAME_VERSION}=await import(pathToFileURL(protocolPath).href);
+import { GAMES, nativeVersionOf } from './active-game.mjs';
 export const NATIVE_GAME_VERSION=GAME_VERSION.replace(/s$/,'');
 export const CUSTOM_HOME_BRIDGE_SHA256='e5e43df0ba66f87f8f0d5cf2e917cbdffdfba8b75ee96b4d506e47231898900c';
 export const RELOCATABLE_CACHE_BRIDGE_SHA256='d4983fdd7a2d63c722a94ef5799ef98e802cd782e61f7cb71b33ec5f3abfa299';
 // Built from the telemetry source, which supports custom game and cache folders
 // without binary adaptation. Update after every rebuild of the DLL.
 export const SOURCE_BRIDGE_SHA256='a07811fb24c589b24ffc0234f7fc56b52e499d2cffc91e97342994971ae1bf5f';
+// Bridge built from the current sources with the ETS2 and ATS address sets (see hvmp-telemetry-source/native/heavymp_rva.h).
+export const MULTIGAME_BRIDGE_SHA256='bbead2c64aa976b8c406e67cefa49cad3151c47f72a09ade7d8be90ef646c84d';
 const execute = promisify(execFile);
 const ps = async (script, env = {}) => {
   const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+script],
@@ -43,7 +46,7 @@ export function parseVdf(text) {
 }
 
 export async function windowsInventory() {
-  return ps("$steamPaths=@(); foreach($registryPath in @('HKCU:\\Software\\Valve\\Steam','HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam','HKLM:\\SOFTWARE\\Valve\\Steam')) { $item=Get-ItemProperty -LiteralPath $registryPath -ErrorAction SilentlyContinue; if($item.SteamPath){$steamPaths+=$item.SteamPath}; if($item.InstallPath){$steamPaths+=$item.InstallPath} }; $active=(Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Valve\\Steam\\ActiveProcess' -ErrorAction SilentlyContinue).ActiveUser; $drives=@(Get-PSDrive -PSProvider FileSystem | Where-Object {$_.Root -match '^[A-Z]:\\\\$'} | ForEach-Object {$_.Root}); $running=@(Get-Process -Name eurotrucks2 -ErrorAction SilentlyContinue).Count -gt 0; @{steamPaths=@($steamPaths); steamActiveUser=$active; drives=$drives; running=$running; documents=[Environment]::GetFolderPath('MyDocuments')} | ConvertTo-Json -Compress");
+  return ps("$steamPaths=@(); foreach($registryPath in @('HKCU:\\Software\\Valve\\Steam','HKLM:\\SOFTWARE\\WOW6432Node\\Valve\\Steam','HKLM:\\SOFTWARE\\Valve\\Steam')) { $item=Get-ItemProperty -LiteralPath $registryPath -ErrorAction SilentlyContinue; if($item.SteamPath){$steamPaths+=$item.SteamPath}; if($item.InstallPath){$steamPaths+=$item.InstallPath} }; $active=(Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Valve\\Steam\\ActiveProcess' -ErrorAction SilentlyContinue).ActiveUser; $drives=@(Get-PSDrive -PSProvider FileSystem | Where-Object {$_.Root -match '^[A-Z]:\\\\$'} | ForEach-Object {$_.Root}); $running=@(Get-Process -Name eurotrucks2,amtrucks -ErrorAction SilentlyContinue).Count -gt 0; @{steamPaths=@($steamPaths); steamActiveUser=$active; drives=$drives; running=$running; documents=[Environment]::GetFolderPath('MyDocuments')} | ConvertTo-Json -Compress");
 }
 
 function vdfGet(object, name) {
@@ -155,10 +158,10 @@ export async function detectGameHome(inventory, steamId, game) {
 
 export async function verifyCustomHomeBridge(path,{relocatedCache=false}={}) {
   const hash=createHash('sha256').update(await readFile(path)).digest('hex');
-  if(relocatedCache&&![RELOCATABLE_CACHE_BRIDGE_SHA256,SOURCE_BRIDGE_SHA256].includes(hash)){
+  if(relocatedCache&&![RELOCATABLE_CACHE_BRIDGE_SHA256,SOURCE_BRIDGE_SHA256,MULTIGAME_BRIDGE_SHA256].includes(hash)){
     throw Error('This HeavyMP bridge cannot load files from the selected cache drive. Update the launcher.');
   }
-  if(![CUSTOM_HOME_BRIDGE_SHA256,RELOCATABLE_CACHE_BRIDGE_SHA256,SOURCE_BRIDGE_SHA256].includes(hash)){
+  if(![CUSTOM_HOME_BRIDGE_SHA256,RELOCATABLE_CACHE_BRIDGE_SHA256,SOURCE_BRIDGE_SHA256,MULTIGAME_BRIDGE_SHA256].includes(hash)){
     throw Error('The installed HeavyMP bridge does not support custom ETS2 folders. Update HeavyMP to continue with your Steam settings.');
   }
 }
@@ -231,14 +234,16 @@ export function versionMatches(actual, required) {
   return new RegExp(`^${required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(actual);
 }
 
-export function versionCompatibility(actual,required){const siteCompatible=versionMatches(actual,required),nativeCompatible=versionMatches(actual,NATIVE_GAME_VERSION);return {siteCompatible,nativeCompatible,nativeVersion:NATIVE_GAME_VERSION,compatible:siteCompatible&&nativeCompatible};}
+export function versionCompatibility(actual,required,native=NATIVE_GAME_VERSION){const siteCompatible=versionMatches(actual,required),nativeCompatible=versionMatches(actual,native);return {siteCompatible,nativeCompatible,nativeVersion:native,compatible:siteCompatible&&nativeCompatible};}
 
-export async function inspectGame(root, required = null) {
+export async function inspectGame(root, required = null, gameId = 'ets2') {
+  const definition = GAMES[gameId];
+  if (!definition) throw new Error('Unknown game: ' + gameId + '.');
   const gameRoot = await realpath(resolve(root));
-  const executable = join(gameRoot, 'bin', 'win_x64', 'eurotrucks2.exe');
-  if (!await exists(executable)) throw new Error('Select the Euro Truck Simulator 2 folder containing bin/win_x64/eurotrucks2.exe.');
+  const executable = join(gameRoot, 'bin', 'win_x64', definition.executable);
+  if (!await exists(executable)) throw new Error('Select the ' + definition.name + ' folder containing bin/win_x64/' + definition.executable + '.');
   const info = await ps("$item=Get-Item -LiteralPath $env:LAUNCHER_QUERY_PATH -ErrorAction Stop; @{version=$item.VersionInfo.FileVersion; description=$item.VersionInfo.FileDescription} | ConvertTo-Json -Compress", { LAUNCHER_QUERY_PATH: executable });
-  return { root: gameRoot, executable, version: info.version ?? '', requiredVersion: required, ...versionCompatibility(info.version ?? '', required) };
+  return { root: gameRoot, executable, gameId: definition.id, steamAppId: definition.steamAppId, storageName: definition.documents, version: info.version ?? '', requiredVersion: required, ...versionCompatibility(info.version ?? '', required, nativeVersionOf(definition.id)) };
 }
 
 export async function steamLibraries(data) {
@@ -253,21 +258,23 @@ export async function steamLibraries(data) {
   for (const drive of data.drives ?? []) libraries.add(join(drive, 'SteamLibrary'));
   return libraries;
 }
-export async function detectGames(savedRoot, inventory = undefined, required = null) {
+export async function detectGames(savedRoot, inventory = undefined, required = null, gameId = 'ets2') {
+  const definition = GAMES[gameId];
+  if (!definition) throw new Error('Unknown game: ' + gameId + '.');
   const libraries = await steamLibraries(inventory ?? await windowsInventory());
   const roots = new Set(savedRoot ? [savedRoot] : []);
   for (const library of libraries) {
-    let installDir = 'Euro Truck Simulator 2';
+    let installDir = definition.name;
     try {
-      const manifest = parseVdf(await readFile(join(library, 'steamapps', 'appmanifest_227300.acf'), 'utf8')).AppState;
+      const manifest = parseVdf(await readFile(join(library, 'steamapps', `appmanifest_${definition.steamAppId}.acf`), 'utf8')).AppState;
       if (manifest?.installdir && !manifest.installdir.includes('..') && !isAbsolute(manifest.installdir)) installDir = manifest.installdir;
     } catch {}
     roots.add(join(library, 'steamapps', 'common', installDir));
   }
   const games = [];
   for (const root of roots) {
-    if (!await exists(join(root, 'bin', 'win_x64', 'eurotrucks2.exe'))) continue;
-    try { const game = await inspectGame(root, required); if (!games.some(g => g.root.toLowerCase() === game.root.toLowerCase())) games.push(game); } catch {}
+    if (!await exists(join(root, 'bin', 'win_x64', definition.executable))) continue;
+    try { const game = await inspectGame(root, required, gameId); if (!games.some(g => g.root.toLowerCase() === game.root.toLowerCase())) games.push(game); } catch {}
   }
   return games;
 }

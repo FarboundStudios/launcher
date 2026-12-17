@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.8 - 2026-12-17
+
+### Added
+
+- American Truck Simulator (beta). The launcher finds ATS next to ETS2, checks its own game version (ATS 1.62.3.2), and joins ATS servers (HVMP Server 1.1.4 or later). The server list shows an ETS2 or ATS badge and has ETS2 and ATS filters.
+- The settings list ETS2 and ATS installations separately, each with its version and folder (Scan and Choose folder apply to the game shown).
+- Two demo servers are offered by default, "ETS2 Demo HeavyMP" and "ATS Demo HeavyMP", marked Official. You can remove them from the list.
+
+### Changed
+
+- The telemetry plugin supports both games from a single build: ATS uses its own address set, checked against the exact game build before anything is patched.
+- Requires HVMP Server 1.1.4 for ATS servers. ETS2 servers keep working with HVMP Server 1.1.3 or later.
+
 ## 1.0.7 - 2026-12-15
 
 ### Changed

@@ -23,10 +23,9 @@ const ghost = "hm-btn hm-btn-quiet !min-h-10 !rounded-xl !px-4 !text-sm disabled
 /** Settings: the ETS2 installation, the launcher updates, the account. (Support is not here: the game's own settings cover it.) */
 export function SettingsView() {
   const { launcher, me, call } = useLauncher();
-  const game = launcher?.game;
   const busy = Boolean(launcher?.busy);
 
-  const badge = !launcher ? { tone: "neutral", text: "…" } : !game ? { tone: "warning", text: t("badgeNotFound") } : { tone: "success", text: t("badgeDetected") };
+  const installs = Object.values(launcher?.installs ?? {});
 
   return (
     <section className="h-full overflow-y-auto px-10 py-8">
@@ -36,18 +35,23 @@ export function SettingsView() {
           <h1 className="hm-title text-3xl">Your installation</h1>
         </header>
 
-        <Card title="Euro Truck Simulator 2" aside={<Chip tone={badge.tone}>{badge.text}</Chip>}>
-          <p className="text-foreground-muted mt-1 text-sm">{game ? t("setVersion", gameVersion(game.version) || t("versionUnknown")) : t("noInstall")}</p>
-          <p className="bg-background text-foreground-subtle mt-3 truncate rounded-xl px-4 py-2.5 font-mono text-xs select-text">{game?.root || t("noFolder")}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className={ghost} disabled={busy} onClick={() => call("detect")}>
-              <RefreshCw className="size-4" aria-hidden /> Scan
-            </button>
-            <button type="button" className={ghost} disabled={busy} onClick={() => call("chooseGame")}>
-              <FolderOpen className="size-4" aria-hidden /> Choose folder
-            </button>
-          </div>
-        </Card>
+        {(installs.length ? installs : [null]).map((install) => {
+          const badge = !launcher ? { tone: "neutral", text: "…" } : !install?.detected ? { tone: "warning", text: t("badgeNotFound") } : { tone: "success", text: t("badgeDetected") };
+          return (
+            <Card key={install?.id ?? "game"} title={install?.name ?? "Euro Truck Simulator 2"} aside={<Chip tone={badge.tone}>{badge.text}</Chip>}>
+              <p className="text-foreground-muted mt-1 text-sm">{install?.detected ? t("setVersion", gameVersion(install.version) || t("versionUnknown")) : t("noInstall")}</p>
+              <p className="bg-background text-foreground-subtle mt-3 truncate rounded-xl px-4 py-2.5 font-mono text-xs select-text">{install?.root || t("noFolder")}</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" className={ghost} disabled={busy} onClick={() => call("detect")}>
+                  <RefreshCw className="size-4" aria-hidden /> Scan
+                </button>
+                <button type="button" className={ghost} disabled={busy} onClick={() => call("chooseGame", install?.id)}>
+                  <FolderOpen className="size-4" aria-hidden /> Choose folder
+                </button>
+              </div>
+            </Card>
+          );
+        })}
 
         <Card title="Launcher">
           <p className="text-foreground-muted mt-1 text-sm">{t("updVersion", launcher?.launcher?.version ?? "—")}</p>

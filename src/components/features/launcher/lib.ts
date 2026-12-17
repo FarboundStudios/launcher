@@ -35,6 +35,8 @@ export type CareerSelection = number | "shared" | null;
 /** State sent by the Electron application (see launcher/main.mjs, state()). */
 export type LauncherState = {
   game?: { version?: string; root?: string; compatible?: boolean; requiredVersion?: string } | null;
+  /** Each game's own installation (ETS2 and ATS are listed separately in the settings). */
+  installs?: Record<string, { id: string; name: string; short: string; version: string | null; root: string | null; detected: boolean }>;
   running?: boolean;
   busy?: boolean;
   autoLauncherUpdates?: boolean;
@@ -109,7 +111,7 @@ export type Me = {
 export type Bridge = {
   state(): Promise<LauncherState>;
   detect(): Promise<Result>;
-  chooseGame(): Promise<Result>;
+  chooseGame(game?: string): Promise<Result>;
   /** `interactive: false` (start-up, automatic reconnection) never opens the browser for Steam. */
   selectServer(id: string, interactive?: boolean): Promise<Result>;
   prepareServer(id: string, download: boolean): Promise<Result>;
@@ -153,21 +155,21 @@ import { currentRoute } from "@/router";
 const strings: Record<string, string> = {
   online: "Online", offline: "Offline", loading: "Loading…", connecting: "Connecting…", unavailable: "Unavailable",
   serversDown: "Servers unreachable", selectedToast: "Server selected: {0}",
-  play: "Play", launching: "Launching…", gameRunning: "ETS2 running",
+  play: "Play", launching: "Launching…", gameRunning: "Game running",
   gameRunningHint: "The game is already running. Close it to start a new session.",
-  noGameHint: "ETS2 not found: choose its folder in Settings.",
+  noGameHint: "Game not found: choose its folder in Settings.",
   versionMismatch: "Your game is {0} but this server runs {1}: the versions must match to join.",
-  outdatedHint: "This server runs ETS2 {0}, a version that is no longer supported (minimum {1}). Its owner must update it.",
+  outdatedHint: "This server runs game version {0}, a version that is no longer supported (minimum {1}). Its owner must update it.",
   authHint: "Authenticating with the server…", connectingHint: "Connecting to the server…",
   connectFailed: "Could not connect to the server. Click here to retry.",
   offlineHint: "This server looks offline. You can pick another one.", launched: "Multiplayer session started. Safe travels!",
-  gameSearching: "Looking for ETS2…", gameDetecting: "Scanning Steam libraries", gameNotFound: "ETS2 not found",
+  gameSearching: "Looking for the game…", gameDetecting: "Scanning Steam libraries", gameNotFound: "Game not found",
   gameNotFoundHint: "Choose its folder in Settings", gameReady: "Ready to roll", gameCompatible: "Compatible",
   setVersion: "Version {0}", versionUnknown: "unknown", noInstall: "No installation detected", noFolder: "No folder selected",
   badgeNotFound: "Not found", badgeDetected: "Detected",
   updVersion: "Version {0}", updChecking: "Checking for updates…", updUpToDate: "The launcher is up to date.",
   updDownloading: "Downloading update {0}… {1}%", updReady: "Update {0} ready", updRestarting: "Installing update {0}… restarting",
-  updReadyHint: "It will also apply at the next start.", updRestart: "Restart now", updBlockedGame: "Close ETS2 to restart.",
+  updReadyHint: "It will also apply at the next start.", updRestart: "Restart now", updBlockedGame: "Close the game to restart.",
   updUnavailable: "No automatic updates: install new versions manually.", updErrInvalid: "Update rejected: the security check failed.",
   updErrNetwork: "Could not reach the update server.", updNever: "Not checked yet.", updNotes: "What’s new: {0}",
   updAvailable: "New version {0} available", updCheckNow: "Check now", updDownload: "Download",
@@ -180,7 +182,7 @@ const strings: Record<string, string> = {
   steamRequired: "Sign in with Steam to play.",
   blockUpdateTitle: "Update required",
   blockUpdateText: "A newer launcher version is required (version {0} minimum). Install it manually.",
-  blockUpdateHint: "A newer launcher is required.", blockUpdateGame: "Close ETS2 to finish the update.",
+  blockUpdateHint: "A newer launcher is required.", blockUpdateGame: "Close the game to finish the update.",
   blockUpdateChecking: "Looking for the update…", blockUpdateDev: "Install the latest launcher version manually.",
   blockUpdateNone: "No update found yet: retrying automatically.",
   bridgeMissing: "Launcher bridge unavailable: open this page from the application.", stateFail: "Launcher state unavailable.",

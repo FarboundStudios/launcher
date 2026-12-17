@@ -1,4 +1,5 @@
 import {beginProfileMods,restoreProfileMods} from './profile-mods.mjs';
+import {activeGame} from './active-game.mjs';
 import {mkdir,readFile,writeFile,rename,unlink,lstat,stat,open,copyFile,readdir,access} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
@@ -160,7 +161,7 @@ export async function retireLegacyMapFiles({directory,documents,isRunning=async(
 export async function prepareMap(plan,{directory,serverId,documents,gameRoot,fetch:fetcher=fetch,progress=()=>{}}){
  if(!plan)return null;if(!/^[a-z0-9_-]{1,32}$/.test(serverId??''))throw Error('Invalid map server.');const manifest=validMapManifest(plan.manifest);if(mapRevision(manifest)!==plan.revision)throw Error('Invalid map revision.');
  for(const dlc of manifest.requiredDlcs)if(!await exists(join(gameRoot,dlc+'.scs')))throw Error('DLC requis pour cette carte : '+dlc);
- const root=resolve(directory),cache=join(root,'map-cache'),home=join(resolve(documents),'Euro Truck Simulator 2');
+ const root=resolve(directory),cache=join(root,'map-cache'),home=join(resolve(documents),activeGame().documents);
  await mkdir(root,{recursive:true});await plain(cache);await mkdir(cache,{recursive:true});await mkdir(home,{recursive:true});
  const files=[];for(const f of manifest.files){f.url=mapAssetUrl(f.url,plan.origin);progress('Verifying map '+f.name+'…');files.push({file:f,path:await downloadAsset(f,cache,{fetch:fetcher,progress})});}
  const mod=join(home,'mod');await plain(mod);await mkdir(mod,{recursive:true});
@@ -187,7 +188,7 @@ export async function launchMapSteam(plan,inventory,{arguments:args=[]}={}){
  if(!Array.isArray(args)||args.some(a=>!['-pure','-noworkshop','-nointro','-unlimitedlog'].includes(a)))throw Error('Options de contenu invalides.');
  const candidates=[...(inventory.steamPaths??[]),...[process.env['ProgramFiles(x86)'],process.env.ProgramFiles].filter(Boolean).map(p=>join(p,'Steam'))];let steam;
  for(const directory of candidates){const path=join(directory,'steam.exe');if(await exists(path)){steam=path;break;}}if(!steam)throw Error('Could not find Steam to launch HeavyMP.');
- const child=spawn(steam,['-applaunch','227300',...args],{windowsHide:true,detached:true,stdio:'ignore'});await new Promise((yes,no)=>{child.once('spawn',yes);child.once('error',no);});child.unref();
+ const child=spawn(steam,['-applaunch',activeGame().steamAppId,...args],{windowsHide:true,detached:true,stdio:'ignore'});await new Promise((yes,no)=>{child.once('spawn',yes);child.once('error',no);});child.unref();
 }
 export async function verifyMapLaunch(plan){
  const logfile=join(plan.home,'game.log.txt'),info=await stat(logfile);

@@ -1,11 +1,13 @@
 import {readFile,writeFile,rename,unlink,lstat} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
+import {activeGame} from './active-game.mjs';
 import {createReadStream} from 'node:fs';
 import {join} from 'node:path';
 import {verifyContentCatalog} from './content-manager.mjs';
 import {contentReadProbes} from './content-probes.mjs';
 
 export const CONTENT_EXECUTABLE_SHA256='a94f930a4321ec4f1e984e4550b72667af50e8ae0a0cb9057c22dfa69755c485';
+export const ATS_EXECUTABLE_SHA256='5b464cd13bfe4a1602de1bb9fdad8ef23f2b7a371ae48e9bfcb3634f326291c0';
 export const CONTENT_GAME_ARGUMENTS=Object.freeze(['-pure','-noworkshop','-nointro']);
 export const STANDALONE_LOG_ARGUMENT='-unlimitedlog';
 const failures={112:'Could not verify local recovery for missing vehicles and trailers. Check game.log.txt.',111:'The multiplayer menu could not be loaded or verified.',101:'Version ou empreinte ETS2 non reconnue.',102:'Options de lancement incompatibles avec l’exclusion des mods solo.',103:'Multiplayer file missing, modified or inaccessible.',104:'ETS2 n’a pas pu ouvrir une archive du serveur.',105:'ETS2 n’a pas pu monter une archive the multiplayer plugin.',106:'Another plugin has modified the ETS2 content mount function.',107:'Invalid content request.',108:'The launcher timed out while attaching to ETS2.',109:'Internal error while mounting content.'};
@@ -33,8 +35,9 @@ export function orderedContent(required, groups) {
 }
 
 export async function prepareContentSession(staged,{directory,executable,launcherPid=process.pid,now=Date.now,hashExecutable=hash,starterCareer=false,optionalFiles=[],optionalGroups=[]}={}){
- if(await hashExecutable(executable)!==CONTENT_EXECUTABLE_SHA256)throw Error('The content manager requires the supported official ETS2 1.62.4.2 executable.');
- if(starterCareer&&(!staged?.catalog.module||staged.catalog.module==='europe'))throw Error('Starter funds require a standalone map.');
+ const executableHash=await hashExecutable(executable);
+ if(executableHash!==CONTENT_EXECUTABLE_SHA256&&executableHash!==ATS_EXECUTABLE_SHA256)throw Error('The content manager requires the supported official ETS2 1.62.4.2 or ATS 1.62.3.2 executable.');
+ if(starterCareer&&(!staged?.catalog.module||staged.catalog.module===activeGame().defaultModule))throw Error('Starter funds require a standalone map.');
  const required=staged?await verifyContentCatalog(staged.root,staged.catalog):[];
  const probes=await contentReadProbes(required,staged?.catalog.module);
  // Native mounting assigns higher priority to later archives.
@@ -43,7 +46,7 @@ export async function prepareContentSession(staged,{directory,executable,launche
  const nonce=randomBytes(16),b=Buffer.alloc(128+files.length*40+probes.reduce((sum,p)=>sum+44+Buffer.byteLength(p.path),0));
  b.write('HMCT');b.writeUInt32LE(2,4);b.writeUInt32LE(launcherPid,12);
  nonce.copy(b,32);Buffer.from(staged?.catalog.revision??'0'.repeat(64),'hex').copy(b,48);
- Buffer.from(CONTENT_EXECUTABLE_SHA256,'hex').copy(b,80);b.writeUInt32LE(files.length,112);b.writeUInt32LE(starterCareer?7:3,116);b.writeUInt32LE(b.length,120);
+ Buffer.from(executableHash,'hex').copy(b,80);b.writeUInt32LE(files.length,112);b.writeUInt32LE(starterCareer?7:3,116);b.writeUInt32LE(b.length,120);
  files.forEach((file,i)=>{Buffer.from(file.sha256,'hex').copy(b,128+i*40);b.writeBigUInt64LE(BigInt(file.size),160+i*40);});
  b.writeUInt32LE(probes.length,124);let offset=128+files.length*40;
  for(const probe of probes){const path=Buffer.from(probe.path);b.writeUInt32LE(path.length,offset);b.writeBigUInt64LE(BigInt(probe.size),offset+4);Buffer.from(probe.sha256,'hex').copy(b,offset+12);path.copy(b,offset+44);offset+=44+path.length;}
@@ -57,7 +60,7 @@ export async function prepareContentSession(staged,{directory,executable,launche
  };
  try{await publish();}catch(e){await cleanup();throw e;}
  return {
-  arguments:[...CONTENT_GAME_ARGUMENTS,...(staged?.catalog.module&&staged.catalog.module!=='europe'?[STANDALONE_LOG_ARGUMENT]:[])],
+  arguments:[...CONTENT_GAME_ARGUMENTS,...(staged?.catalog.module&&staged.catalog.module!==activeGame().defaultModule?[STANDALONE_LOG_ARGUMENT]:[])],
   optionalCount,
   logSession:nonce.toString('hex'),
   // Steam can take minutes to create the process. Keep the short native lease

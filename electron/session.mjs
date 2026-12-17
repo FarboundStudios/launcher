@@ -3,6 +3,7 @@ import {promisify} from 'node:util';
 import {resolve} from 'node:path';
 import {access,stat} from 'node:fs/promises';
 import {loadMenu} from './menu-session.mjs';
+import {activeGame} from './active-game.mjs';
 const execute=promisify(execFile);
 export async function verifyLaunchAssets(ui){
  for(const [path,label] of [[ui,'The multiplayer menu DLL']]){
@@ -11,7 +12,7 @@ export async function verifyLaunchAssets(ui){
  }
 }
 export async function gameProcesses(){
- const script="$result=@();foreach($gameProcess in @(Get-Process eurotrucks2 -ErrorAction SilentlyContinue)){try{$result+=@{pid=$gameProcess.Id;executable=$gameProcess.Path;created=([DateTimeOffset]$gameProcess.StartTime).ToUnixTimeMilliseconds();window=$gameProcess.MainWindowHandle.ToInt64()}}catch{}};ConvertTo-Json -InputObject $result -Compress";
+ const script="$result=@();foreach($gameProcess in @(Get-Process "+activeGame().process+" -ErrorAction SilentlyContinue)){try{$result+=@{pid=$gameProcess.Id;executable=$gameProcess.Path;created=([DateTimeOffset]$gameProcess.StartTime).ToUnixTimeMilliseconds();window=$gameProcess.MainWindowHandle.ToInt64()}}catch{}};ConvertTo-Json -InputObject $result -Compress";
  const {stdout}=await execute('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:10000,maxBuffer:65536});
  const value=JSON.parse(stdout.replace(/^\uFEFF/,'').trim()||'[]');return Array.isArray(value)?value:[value];
 }

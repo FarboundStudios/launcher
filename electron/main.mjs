@@ -12,6 +12,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, Menu, net } from 'electron'
 import { readFile, writeFile, mkdir, access, appendFile } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { GAMES, activeGame, setActiveGame, nativeVersionOf } from './active-game.mjs';
 import { NATIVE_GAME_VERSION, detectGameHome, detectGames, inspectGame, versionCompatibility, installPlugin, configureServerTraffic, setDeveloperMode, verifyCustomHomeBridge, verifyMultiplayerProcess, windowsInventory } from './game.mjs';
 import {launchSession,verifyLaunchAssets,gameProcesses} from './session.mjs';
 import {createLaunchDiagnostics} from './launch-diagnostics.mjs';
@@ -68,7 +69,7 @@ let phase = 'Looking for ETS2…', error = '', lastStatus = null, preferences = 
 // L'adresse du serveur ne doit jamais atteindre la page : l'état public n'expose que l'identifiant du serveur,
 // et les messages d'erreur sont nettoyés de toute adresse (nom d'hôte, IP) avant d'être transmis.
 const scrub = text => scrubAddress(text, config?.host);
-const publicConfig = () => ({ name: config?.name ?? null, room: config?.room ?? 'HeavyMP', mapModule:config?.mapModule??'europe', serverId, ready: Boolean(config) });
+const publicConfig = () => ({ name: config?.name ?? null, room: config?.room ?? 'HeavyMP', mapModule:config?.mapModule??activeGame().defaultModule, serverId, ready: Boolean(config) });
 function checkSavedServer(id){
  const server=settings.extraServers.find(server=>directId(server.address)===id);
  if(!server)throw Error('This server is not in your list.');
@@ -77,7 +78,7 @@ function checkSavedServer(id){
 const careerPicker = createCareerPicker();
 const state = () => ({ launcher: { version: launcherVersion, releasesUrl, autoUpdateSupported:Boolean(updater) }, update: updater?.status() ?? null,
   autoLauncherUpdates:launcherUpdatesEnabled(preferences),autoServerUpdates:preferences.autoServerUpdates===true,
-  account, updateRequired, game, running, busy, phase, sessionReady, serverContent, careerChoice: careerPicker.current(), error: scrub(error), config: publicConfig(), network: lastStatus ? {
+  account, updateRequired, game, installs, running, busy, phase, sessionReady, serverContent, careerChoice: careerPicker.current(), error: scrub(error), config: publicConfig(), network: lastStatus ? {
   connected: lastStatus.connected, mapReady:lastStatus.mapReady??null, telemetry: lastStatus.telemetry, pingMs: lastStatus.pingMs, diagnostics:lastStatus.network??null,
   announcement: lastStatus.connected ? lastStatus.chat?.findLast(message=>message.system===true&&/^\[(?:Announcement|Annonce)\] /.test(message.text))?.text.replace(/^\[(?:Announcement|Annonce)\] /,'') : null,
   players: lastStatus.playerCount??lastStatus.players.length, error: scrub(lastStatus.error), renderer: lastStatus.renderer, appearance: lastStatus.appearance, trailerAppearance:lastStatus.trailerAppearance,
@@ -130,7 +131,8 @@ async function fetchConnection(id) {
   if (!entry) throw new Error('This server is not in your list.');
   const server = await discover(entry.address);
   if (!server.online) throw new Error(`This server is ${server.status}.`);
-  return { config: validateConfig({ name: identity.name, ...connectionAddress(server.origin), room: server.room }), address: entry.address };
+  if (!GAMES[server.game]?.available) throw new Error(`This server runs ${GAMES[server.game]?.name ?? 'another game'}, which this launcher does not support yet.`);
+  return { config: { ...validateConfig({ name: identity.name, ...connectionAddress(server.origin), room: server.room }), game: server.game }, address: entry.address };
 }
 
 // Compte : l'identité est celle que Steam a confirmée au launcher ; les bannissements éventuels sont appliqués par le serveur de jeu.
@@ -151,14 +153,15 @@ function useServer(id, interactive = true) {
     const [inventory, fetched] = await Promise.all([windowsInventory(), fetchConnection(id, interactive)]);
     if(inventory.running)throw Error('Close ETS2 before switching servers.');
     const next = fetched.config;
-    next.ets2Home = join(inventory.documents,'Euro Truck Simulator 2');
-    const map=await discoverMap(next,{fetch:(url,options)=>net.fetch(url,options)});next.mapRevision=map?.revision??null;next.mapModule=map?.manifest.module??'europe';next.mapReady=false;
+    setActiveGame(next.game);
+    next.ets2Home = join(inventory.documents, activeGame().documents);
+    const map=await discoverMap(next,{fetch:(url,options)=>net.fetch(url,options)});next.mapRevision=map?.revision??null;next.mapModule=map?.manifest.module??activeGame().defaultModule;next.mapReady=false;
     resetGameSession();
     serverContent = null;
     if (client) { const previous=client;client=null;lastStatus=null;await previous.close(); }
     config = next; serverId = id; serverAddress = fetched.address;
-    await refreshRequirements();
-    phase = game ? (game.compatible ? 'ETS2 detected · ready to launch' : incompatiblePhase()) : 'ETS2 not found · choose its folder';
+    if ((game?.gameId ?? 'ets2') !== activeGame().id) { game = null; await detect(); } else await refreshRequirements();
+    phase = game ? (game.compatible ? gameLabel() + ' detected · ready to launch' : incompatiblePhase()) : gameLabel() + ' not found · choose its folder';
     publish();
     await connect(retrySameServer);
   };
@@ -193,23 +196,41 @@ async function connect(retryPreviousAdmission=false) {
   publish();
 }
 // Version exigée : celle que le serveur sélectionné annonce (sinon la version prise en charge par le plugin).
-let required = { ets2: NATIVE_GAME_VERSION, ats: { version: null, supported: false }, source: 'none' };
+const gameLabel = () => activeGame().short;
+const rootPreference = () => (activeGame().id === 'ets2' ? 'gameRoot' : activeGame().id + 'Root');
+let required = { version: NATIVE_GAME_VERSION, source: 'none' };
+// Installations de chaque jeu (ETS2 et ATS séparément) pour les réglages : indépendantes du serveur sélectionné.
+let installs = {};
+const rootKey = id => (id === 'ets2' ? 'gameRoot' : id + 'Root');
+async function scanInstalls() {
+  const next = {};
+  for (const [id, definition] of Object.entries(GAMES)) {
+    if (definition.available === false) continue;
+    try {
+      const found = (await detectGames(preferences[rootKey(id)], undefined, null, id))[0] ?? null;
+      next[id] = { id, name: definition.name, short: definition.short, version: found?.version ?? null, root: found?.root ?? null, detected: Boolean(found) };
+    } catch { next[id] = { id, name: definition.name, short: definition.short, version: null, root: null, detected: false }; }
+  }
+  installs = next;
+}
 async function refreshRequirements() {
   const server = serverAddress ? await discover(serverAddress).catch(() => null) : null;
   const version = typeof server?.gameVersion === 'string' ? server.gameVersion.replace(/s$/, '').trim() : null;
-  required = { ets2: /^\d{1,4}(?:\.\d{1,4}){1,4}$/.test(version ?? '') ? version : NATIVE_GAME_VERSION, ats: { version: null, supported: false }, source: version ? 'server' : 'none' };
-  if (game) game = { ...game, requiredVersion: required.ets2, ...versionCompatibility(game.version, required.ets2) };
-  return required.ets2;
+  if (server?.game) setActiveGame(server.game);
+  required = { version: /^\d{1,4}(?:\.\d{1,4}){1,4}$/.test(version ?? '') ? version : nativeVersionOf(activeGame().id), source: version ? 'server' : 'none' };
+  if (game) game = { ...game, requiredVersion: required.version, ...versionCompatibility(game.version, required.version, nativeVersionOf(activeGame().id)) };
+  return required.version;
 }
-const incompatiblePhase = () => game?.siteCompatible&&game?.nativeCompatible===false ? 'A launcher update is required for this ETS2 version' : required.ets2 ? 'Incompatible ETS2 version' : 'Required ETS2 version unavailable · check your connection';
+const incompatiblePhase = () => game?.siteCompatible&&game?.nativeCompatible===false ? 'A launcher update is required for this ' + gameLabel() + ' version' : required.version ? 'Incompatible ' + gameLabel() + ' version' : 'Required ' + gameLabel() + ' version unavailable · check your connection';
 async function detect() {
   phase = 'Searching Steam libraries…'; publish();
   await refreshRequirements();
-  const games = await detectGames(preferences.gameRoot, undefined, required.ets2);
+  const games = await detectGames(preferences[rootPreference()], undefined, required.version, activeGame().id);
   game = games.find(item => item.compatible) ?? games[0] ?? null;
-  if (game) game = { ...game, requiredVersion: required.ets2, ...versionCompatibility(game.version, required.ets2) };
+  if (game) game = { ...game, requiredVersion: required.version, ...versionCompatibility(game.version, required.version, nativeVersionOf(activeGame().id)) };
+  await scanInstalls();
   running = (await windowsInventory()).running;
-  phase = game ? (game.compatible ? 'ETS2 detected · ready to launch' : incompatiblePhase()) : 'ETS2 not found · choose its folder';
+  phase = game ? (game.compatible ? gameLabel() + ' detected · ready to launch' : incompatiblePhase()) : gameLabel() + ' not found · choose its folder';
   publish(); return state();
 }
 // Un lien qui sort du périmètre autorisé s'ouvre dans le navigateur par défaut, jamais dans l'application.
@@ -476,12 +497,18 @@ else {
     return accepted;
   });
   ipcMain.handle('launcher:detect', event => action(event, detect));
-  ipcMain.handle('launcher:chooseGame', event => action(event, async () => {
-    const selection = await dialog.showOpenDialog(window, { title: 'Choose the Euro Truck Simulator 2 folder', properties: ['openDirectory'] });
+  ipcMain.handle('launcher:chooseGame', (event, requested) => action(event, async () => {
+    const id = typeof requested === 'string' && Object.hasOwn(GAMES, requested) ? requested : activeGame().id;
+    const selection = await dialog.showOpenDialog(window, { title: 'Choose the ' + GAMES[id].name + ' folder', properties: ['openDirectory'] });
     if (selection.canceled) return;
     await refreshRequirements();
-    game = await inspectGame(selection.filePaths[0], required.ets2); preferences.gameRoot = game.root; await savePreferences();
-    phase = game.compatible ? 'ETS2 detected · ready to launch' : incompatiblePhase();
+    const chosen = await inspectGame(selection.filePaths[0], null, id);
+    preferences[rootKey(id)] = chosen.root; await savePreferences();
+    await scanInstalls();
+    if (id === activeGame().id) {
+      game = await inspectGame(chosen.root, required.version, id);
+      phase = game.compatible ? gameLabel() + ' detected · ready to launch' : incompatiblePhase();
+    }
   }));
   // Choix du serveur par identifiant : la page ne manipule jamais d'adresse.
   ipcMain.handle('launcher:selectServer', (event,id,interactive) => action(event,async()=>{
@@ -502,7 +529,7 @@ else {
       if(needsNewAdmission){
         resetGameSession();
         await dropConnection();
-        Object.assign(config,{mapRevision:map?.revision??null,mapModule:map?.manifest.module??'europe',optionalModsActive:false,optionalOrderRevision:null});
+        Object.assign(config,{mapRevision:map?.revision??null,mapModule:map?.manifest.module??activeGame().defaultModule,optionalModsActive:false,optionalOrderRevision:null});
         await connect(true);
       }
     }catch(error){
@@ -525,7 +552,7 @@ else {
     const plugin=join(payloadRoot, 'native', 'build', 'heavymp-telemetry.dll');
     await verifyLaunchAssets(ui);
     await trace.step('requirements',()=>refreshRequirements());
-    game = await trace.step('game.inspect',()=>inspectGame(game.root, required.ets2));
+    game = await trace.step('game.inspect',()=>inspectGame(game.root, required.version, activeGame().id));
     const inventory = await windowsInventory();
     if (inventory.running) throw new Error('ETS2 has just started. Close it before preparing the multiplayer launch.');
     const policy=await discover(serverAddress);
@@ -569,7 +596,7 @@ else {
       if(!optionalProfileFound)trace.mark('content.optional.profile_unavailable');
       if(skippedOptional.length)trace.mark('content.optional.skipped',{mods:skippedOptional});
     }
-    const module=map?.manifest.module??'europe',standalone=module!=='europe';
+    const module=map?.manifest.module??activeGame().defaultModule,standalone=module!==activeGame().defaultModule;
     const gameDataParent=dirname(gameHome.path);
     const starterCareer=standalone&&await hasMapCareer(gameDataParent,module,{requireSave:true})===false;
     if(optionalGroups.length){

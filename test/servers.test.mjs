@@ -190,8 +190,12 @@ test('playBlock, updateBlock et mode développeur', () => {
 });
 
 test('le serveur de démonstration est proposé une fois, et reste retiré après enregistrement', () => {
-  const demo = { address: 'https://demo.heavymp.com', name: 'Demo HeavyMP' };
-  assert.deepEqual(withDefaultServers({}).extraServers, [demo]);
-  assert.deepEqual(withDefaultServers({ extraServers: [{ address: 'a.exemple.fr' }] }).extraServers, [demo, { address: 'https://a.exemple.fr', name: '' }]);
-  assert.deepEqual(withDefaultServers({ extraServers: [], defaultsAdded: true }).extraServers, []);
+  const demo = { address: 'https://demo.heavymp.com', name: 'ETS2 Demo HeavyMP' };
+  const ats = { address: 'https://ats-demo.heavymp.com', name: 'ATS Demo HeavyMP' };
+  assert.deepEqual(withDefaultServers({}).extraServers, [demo, ats]);
+  assert.deepEqual(withDefaultServers({ extraServers: [{ address: 'a.exemple.fr' }] }).extraServers, [demo, ats, { address: 'https://a.exemple.fr', name: '' }]);
+  assert.deepEqual(withDefaultServers({ extraServers: [], defaultsAdded: true }).extraServers, [ats]);
+  assert.deepEqual(withDefaultServers({ extraServers: [{ address: 'https://demo.heavymp.com', name: 'Demo HeavyMP' }], defaultsAdded: true }).extraServers, [demo, ats]);
+  assert.deepEqual(withDefaultServers({ extraServers: [], defaultsAdded: true, defaultsVersion: 2 }).extraServers, []);
+  assert.deepEqual(withDefaultServers({ extraServers: [{ address: 'https://ats-demo.heavymp.com', name: 'Demo ATS HeavyMP' }], defaultsAdded: true, defaultsVersion: 2 }).extraServers, [ats]);
 });
