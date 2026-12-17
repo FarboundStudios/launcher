@@ -1,10 +1,11 @@
-// Vehicle definitions a server accepts from players (VEHICLE_POLICY).
-// A truck or trailer that uses a definition the game, the server add-ons or HeavyMP do not provide
-// is refused before it is sent to other players, because their game cannot build it.
-export const VEHICLE_POLICIES = ['kick', 'off'];
+// Vehicle definitions a server accepts from players (MOD_VEHICLE_POLICY).
+// A truck or trailer that uses a definition the game, the server add-ons or HeavyMP do not provide cannot be
+// built by the other players' game. kick: the player is removed. replace: the player stays, the vehicle is not
+// sent to the others (they see the stock fallback). off: no check.
+export const VEHICLE_POLICIES = ['kick', 'replace', 'off'];
 export function vehiclePolicySetting(value = 'kick') {
   const policy = String(value ?? 'kick').trim().toLowerCase() || 'kick';
-  if (!VEHICLE_POLICIES.includes(policy)) throw new Error('VEHICLE_POLICY must be kick or off.');
+  if (!VEHICLE_POLICIES.includes(policy)) throw new Error('MOD_VEHICLE_POLICY must be kick, replace or off.');
   return policy;
 }
 // Content shipped by HeavyMP itself (staff and escort vehicles): not part of the game archives.
