@@ -15,7 +15,7 @@ export const RELOCATABLE_CACHE_BRIDGE_SHA256='d4983fdd7a2d63c722a94ef5799ef98e80
 // without binary adaptation. Update after every rebuild of the DLL.
 export const SOURCE_BRIDGE_SHA256='a07811fb24c589b24ffc0234f7fc56b52e499d2cffc91e97342994971ae1bf5f';
 // Bridge built from the current sources with the ETS2 and ATS address sets (see hvmp-telemetry-source/native/heavymp_rva.h).
-export const MULTIGAME_BRIDGE_SHA256='bbead2c64aa976b8c406e67cefa49cad3151c47f72a09ade7d8be90ef646c84d';
+export const MULTIGAME_BRIDGE_SHA256='65e8371b9236f4d2c0296afdc08b9a9349712f6f0c14b734770ddfec8ca8e050';
 const execute = promisify(execFile);
 const ps = async (script, env = {}) => {
   const { stdout } = await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+script],

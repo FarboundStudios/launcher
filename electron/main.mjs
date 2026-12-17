@@ -81,7 +81,7 @@ const state = () => ({ launcher: { version: launcherVersion, releasesUrl, autoUp
   account, updateRequired, game, installs, running, busy, phase, sessionReady, serverContent, careerChoice: careerPicker.current(), error: scrub(error), config: publicConfig(), network: lastStatus ? {
   connected: lastStatus.connected, mapReady:lastStatus.mapReady??null, telemetry: lastStatus.telemetry, pingMs: lastStatus.pingMs, diagnostics:lastStatus.network??null,
   announcement: lastStatus.connected ? lastStatus.chat?.findLast(message=>message.system===true&&/^\[(?:Announcement|Annonce)\] /.test(message.text))?.text.replace(/^\[(?:Announcement|Annonce)\] /,'') : null,
-  players: lastStatus.playerCount??lastStatus.players.length, error: scrub(lastStatus.error), renderer: lastStatus.renderer, appearance: lastStatus.appearance, trailerAppearance:lastStatus.trailerAppearance,
+  players: lastStatus.playerCount??lastStatus.players.length, error: scrub(lastStatus.error), refusal: lastStatus.refusal?{code:String(lastStatus.refusal.code),reason:scrub(lastStatus.refusal.reason??null)}:null, renderer: lastStatus.renderer, appearance: lastStatus.appearance, trailerAppearance:lastStatus.trailerAppearance,
   world:lastStatus.world,worldCompatible:lastStatus.worldCompatible,hornCompatible:lastStatus.hornCompatible
 } : null });
 function publish() { if (window && !window.isDestroyed()) window.webContents.send('launcher:status', state()); }

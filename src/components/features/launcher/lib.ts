@@ -46,7 +46,7 @@ export type LauncherState = {
   careerChoice?: CareerChoice | null;
   phase?: string;
   error?: string;
-  network?: { connected?: boolean; error?: string; pingMs?: number; announcement?: string | null };
+  network?: { connected?: boolean; error?: string; pingMs?: number; announcement?: string | null; refusal?: { code: string; reason?: string | null } | null };
   config?: { ready?: boolean; serverId?: string; connecting?: boolean };
   account?: { ban?: Ban | null; steamLinked?: boolean; betaAccess?: boolean; signedIn?: boolean; name?: string | null; rank?: { name: string; color?: string } | null };
   update?: { status: string; version?: string; progress?: number; notes?: string; error?: string } | null;
@@ -180,6 +180,12 @@ const strings: Record<string, string> = {
   banSiteUntil: "Your account is suspended until {0} (website and game).", banReason: "Reason: {0}",
   betaRequired: "The game is in private beta and your account has no access yet.",
   steamRequired: "Sign in with Steam to play.",
+  refusalTitle: "You were removed from the server",
+  refusalVehicleTitle: "Modded vehicle refused",
+  refusalVehicleText: "Your truck or trailer uses a mod this server does not provide, so the server removed you to protect the other players: their game would crash.",
+  refusalVehicleFix: "Select a profile without modded trucks or trailers (or ask the server owner to add the mod), then join again.",
+  refusalFile: "Unknown file: {0}",
+  refusalDismiss: "Understood",
   blockUpdateTitle: "Update required",
   blockUpdateText: "A newer launcher version is required (version {0} minimum). Install it manually.",
   blockUpdateHint: "A newer launcher is required.", blockUpdateGame: "Close the game to finish the update.",

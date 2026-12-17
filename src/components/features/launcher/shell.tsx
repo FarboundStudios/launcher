@@ -22,6 +22,7 @@ export function LauncherShell({ children }: { children: ReactNode }) {
         <main className="relative min-h-0 flex-1">
           {children}
           <Blocker />
+          <RefusalAlert />
         </main>
         <CareerPicker />
         <Toasts />
@@ -252,6 +253,29 @@ function Blocker() {
             {action[1]}
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Large alert when the server removed the player (kick, vehicle policy...): the reason stays until it is dismissed. */
+function RefusalAlert() {
+  const { launcher } = useLauncher();
+  const refusal = launcher?.network?.refusal;
+  const key = refusal ? `${refusal.code}|${refusal.reason ?? ""}` : "";
+  const [dismissed, setDismissed] = useState("");
+  if (!refusal || dismissed === key) return null;
+  const vehicle = refusal.code === "vehicle_not_allowed";
+  return (
+    <div role="alertdialog" aria-modal="true" aria-labelledby="refusal-title" className="bg-background/90 absolute inset-0 z-[55] grid place-items-center p-6 backdrop-blur-md">
+      <div className="border-error/60 bg-background-muted w-[min(34rem,100%)] rounded-3xl border-2 p-8 text-center shadow-2xl">
+        <AlertTriangle className="text-error mx-auto size-14" aria-hidden />
+        <p className="text-error mt-4 text-xs font-bold tracking-widest uppercase">{t("refusalTitle")}</p>
+        <h2 id="refusal-title" className="hm-title mt-2 text-3xl">{vehicle ? t("refusalVehicleTitle") : launcher?.network?.error ?? t("refusalTitle")}</h2>
+        {vehicle && <p className="text-foreground mt-4 text-base">{t("refusalVehicleText")}</p>}
+        {vehicle && refusal.reason && <p className="bg-background-strong mt-4 rounded-xl px-3 py-2 font-mono text-xs break-all">{t("refusalFile", refusal.reason)}</p>}
+        {vehicle && <p className="text-foreground-muted mt-4 text-sm">{t("refusalVehicleFix")}</p>}
+        <button type="button" className="hm-btn mt-6 w-full" onClick={() => setDismissed(key)}>{t("refusalDismiss")}</button>
       </div>
     </div>
   );

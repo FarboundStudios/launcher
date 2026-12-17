@@ -6,6 +6,7 @@
 
 - American Truck Simulator (beta). The launcher finds ATS next to ETS2, checks its own game version (ATS 1.62.3.2), and joins ATS servers (HVMP Server 1.1.4 or later). The server list shows an ETS2 or ATS badge and has ETS2 and ATS filters.
 - The settings list ETS2 and ATS installations separately, each with its version and folder (Scan and Choose folder apply to the game shown).
+- A server can now refuse a truck or trailer that uses a mod it does not provide (HVMP Server 1.1.4, `VEHICLE_POLICY`). You are disconnected, a large alert in the launcher explains why and names the file, and a message appears in the game HUD (the plugin receives it through a new local packet). Use a profile without modded vehicles to join.
 - Two demo servers are offered by default, "ETS2 Demo HeavyMP" and "ATS Demo HeavyMP", marked Official. You can remove them from the list.
 
 ### Changed
