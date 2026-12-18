@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.9 - 2026-12-17
+
+### Fixed
+
+- American Truck Simulator: other players could not be shown. Until the look of a player's truck had arrived, the plugin created an ETS2 truck (DAF XF) that does not exist in ATS, which stopped the display of every other player until the game was restarted. ATS now uses its own stock truck (Peterbilt 579).
+- Euro Truck Simulator 2 1.62.4.2: the game could crash (memory corruption) as soon as it built another player's truck or trailer carrying cables or similar animated accessories. An internal address was wrong for this game version.
+
 ## 1.0.8 - 2026-12-17
 
 ### Added
